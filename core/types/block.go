@@ -70,6 +70,17 @@ type ExecutionWitness struct {
 
 //go:generate go run github.com/fjl/gencodec -type Header -field-override headerMarshaling -out gen_header_json.go
 //go:generate go run ../../rlp/rlpgen -type Header -out gen_header_rlp.go
+// go generate是go语言自动生成代码的功能，上面的两行是为了自动生成针对Header对象的解析json和解析rlp的代码
+// 这里思考一个问题，就是一个对象，如果他经常需要被保存和被传输的话，那么就需要涉及到序列化的操作。
+// 在这里，就需要把Header对象变成json格式以便于存储和为其他程序访问，变成rlp以便于传输和共识验证
+// 那么，因为对象有可能的变化，以及对象中比较多的变量，使得编写编解码的代码比较容易出错，
+// 那能不能有一个功能，可以根据要编解码的对象中的标签，来自动生成编解码的代码？
+// 答案是可以，go generate就是自动生成代码的功能，gencodec和rplgen就是要执行的程序
+// 这其中，-type表示对象，-field-override表示如果字段被重写和拓展的话，是拓展哪个对象，这个对象会在之后详细探讨
+// out就是生成的代码的文件
+// 也就是说，在这里，go generate这个自动生成代码的功能，实现了为Header对象自动生成编解码代码的功能
+// 之后可以看到，这个Header，也就是区块头，会频繁的被保存，传输，和其他程序所访问
+// 所以，使用go generate来生成对象的编解码代码是与手动编写编解码代码相比更不易出错的方式
 
 // Header represents a block header in the Ethereum blockchain.
 type Header struct {
