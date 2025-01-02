@@ -68,9 +68,7 @@ type ExecutionWitness struct {
 	VerkleProof *verkle.VerkleProof `json:"verkleProof"`
 }
 
-//go:generate go run github.com/fjl/gencodec -type Header -field-override headerMarshaling -out gen_header_json.go
-//go:generate go run ../../rlp/rlpgen -type Header -out gen_header_rlp.go
-// go generate是go语言自动生成代码的功能，上面的两行是为了自动生成针对Header对象的解析json和解析rlp的代码
+// go generate是go语言自动生成代码的功能，下面的两行是为了自动生成针对Header对象的解析json和解析rlp的代码
 // 这里思考一个问题，就是一个对象，如果他经常需要被保存和被传输的话，那么就需要涉及到序列化的操作。
 // 在这里，就需要把Header对象变成json格式以便于存储和为其他程序访问，变成rlp以便于传输和共识验证
 // 那么，因为对象有可能的变化，以及对象中比较多的变量，使得编写编解码的代码比较容易出错，
@@ -81,9 +79,49 @@ type ExecutionWitness struct {
 // 也就是说，在这里，go generate这个自动生成代码的功能，实现了为Header对象自动生成编解码代码的功能
 // 之后可以看到，这个Header，也就是区块头，会频繁的被保存，传输，和其他程序所访问
 // 所以，使用go generate来生成对象的编解码代码是与手动编写编解码代码相比更不易出错的方式
+//go:generate go run github.com/fjl/gencodec -type Header -field-override headerMarshaling -out gen_header_json.go
+//go:generate go run ../../rlp/rlpgen -type Header -out gen_header_rlp.go
 
 // Header represents a block header in the Ethereum blockchain.
+// 区块头，包含了区块的一些信息，用来描述这个区块
+// 这个区块头非常重要，因为区块链技术是以区块作为一个基础结构的，而这个区块头就是对这个基础结构的描述
+// 这两篇文章是解释区块头中的各个变量：
+// https://www.geeksforgeeks.org/ethereum-block-structure/
+// https://learnblockchain.cn/books/geth/part1/block.html
+// type XXX struct这个go语言中的结构，可以理解成Java中的class，也就是一个类
+// 但不同的是，go语言中只包含变量，方法是写在外面的，不在这个struct结构中
 type Header struct {
+	// 父区块哈希，通过这个值来表明前一个区块，通过这个值，也叫做哈希指针，就可以把区块串起来，形成区块链
+	// 因为一旦父区块的内容被修改了，那么哈希值也一定会变化（除非是哈希碰撞），那么这个值不相等，就不会形成
+	// 合法的区块链了，这样，就保证了区块链的防篡改性
+	// 思考一个问题，如果两个区块，一个是旧的，另一个是最新的，他们的哈希值正好一样，那么要如何才能链接到正确的区块呢？
+	// 以太坊已经对这个问题做了多重保险，虽然哈希碰撞概率很低，但是也不是没有可能，首先，人为构造哈希碰撞很难，
+	// 只会发生于理论上，但即使发生了，以太坊在验证区块的时候，也会验证区块高度，父区块必须比当前区块的高度-1
+	// TODO: 在验证区块的时候，还会验证其他规则，比如时间戳，难度等，保证链接到正确的父区块
+	// 可以看一下新区块构建的时候的检查逻辑。总之，以太坊有完善的机制来处理父区块哈希碰撞的情况
+	// 再思考一个问题，假设现在是高度10000，那么由于哈希碰撞，发现了在高度5000这个区块，即使改变里面的数据，哈希值
+	// 依然没有变化，那么这个修改了内容的区块有可能替换旧的区块吗？
+	// 答案是可能性接近为0，因为即使5000这个区块的值被修改了，但是在验证5001这个区块的时候，因为状态不一样了，
+	// 所以, 状态树的根哈希，也就是Root就不一样了。这就使得5001的Root不同，那么之前的那个nonce也就不能用了
+	// 这里再拓展一下，即使在后续的交易中，没有出现被修改的账户，也并不意味着后续的区块都是一样的。
+	// 因为交易的修改，必然导致状态树，交易树和收据树的改变，这种改变也必然导致根哈希的改变
+	// 所以，在5001高度的时候，虽然是同样的交易，但是由于树已经改变了，必然导致出现不同的哈希值
+	// 要记得在节点中，是保存了完整的状态树的，两个不同的树，经过同样的交易，依然会产生不同的根哈希
+	// 所以，要想5001成功，就需要继续修改5001区块，找到满足的nonce，并且他的ParentHash也必须是5000这个区块的哈希
+	// 也就是说，需要修改到10000这个高度，才算真正的完成将5000这个区块的修改，否则，根据最长合法链的原则，只对5000
+	// 这一个区块的修改，并不会形成共识。
+	// 想要达成修改之前的区块内容的话，就需要非常大的计算资源，也就是常说的51%攻击，也就是要比现在所有其他人的算力都要多
+	// 然后改变前面的区块的同时，再追上，超越当前的区块高度，才能实现这一目的。
+	// 想要有那么多的算力，是非常难的，所以，只存在理论上的可能
+	// 另外，只修改一个旧区块也没有意义，即使一个区块被修改了，后面的区块如果不修改的话，那我们依然用最新的，
+	// 也就是修改前的状态来交易，所以，想要真正的实现对区块链的修改，就必须从旧的区块到最新的区块都修改才行
+	// 而由于算力的制约，使得实现这一工作的可能性为0.
+	// 所以，当出现这种情况的时候，根据最长合法链的原则，这个被修改的区块也不会被使用
+	// 这个ParentHash的类型是common.Hash，这是一个32个字节的Keccak256哈希值
+	// 这个Keccak256是一种加密哈希算法，是sha3的基础算法，他输出固定的256位，也就是32个字节，64个十六进制数字
+	// 由于这个算法具备输出长度固定，抗碰撞性，防篡改性，以及高效性，使得这个算法在以太坊中被广泛使用
+	// 在Header结构中就可以看到，计算Header的哈希值，就是对区块头的RLP编码取Keccak256得到的。
+	// 此外，状态树Root,交易树TxHash，数据树ReceiptHash等Merkle树的根哈希值，也都是通过这个算法得到的
 	ParentHash  common.Hash    `json:"parentHash"       gencodec:"required"`
 	UncleHash   common.Hash    `json:"sha3Uncles"       gencodec:"required"`
 	Coinbase    common.Address `json:"miner"`
