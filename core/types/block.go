@@ -125,7 +125,16 @@ type Header struct {
 	// json标签和gencodec标签，就是为了上面的那个go:generate自动生成代码用的
 	// json后面的是JSON在序列化和反序列化时候的键名
 	// gencodec:"required"这个表示在JSON解码的时候，这个字段必须存在，这一逻辑在生成的代码中可以看到具体实现
-	ParentHash  common.Hash    `json:"parentHash"       gencodec:"required"`
+	ParentHash common.Hash `json:"parentHash"       gencodec:"required"`
+	// 这个UncleHash是以太坊在PoW时代的产物，他是为了记录那些没有被加入到最长合法链的那些合法叔父区块而声明的
+	// 在以太坊转向PoS之后，因为不采用算力竞争，叔父区块本身已经不存在了，所以这个UncleHash也就失去了实际意义
+	// 但是为了以太坊的向后兼容性，依然在Header中保留了这个变量，现在是一个固定的值，也就是空哈希值SHA3([])
+	// 这里讲一下向后兼容性的意义，因为很多的第三方软件，他们在解析这个Header的时候，已经默认是必须要有这个UncleHash
+	// 所以，如果因为这个值不需要了，就删除的话，会导致这些软件产生很多问题。基于此，对这个变量依然保留，而不删除
+	// 这里拓展一下，简单讲一下PoW和PoS，PoW是算力竞争，由于网络延迟等因素，很可能一个矿工不知道另一个矿工已经挖到区块
+	// 继续在同一高度挖矿，导致出现同一高度两个甚至多个合法区块的情况，那为了解决这个临时性分叉的问题，又同时要解决利益分配
+	// 和激励快速合并等问题，PoW采用GHOST协议来处理这一问题。而PoS协议不是算力竞争，而是质押和验证，随机选择验证者，
+	// 然后通过投票验证来证明新区块的合法性，这就使得不会产生PoW的叔父区块和临时性分叉问题了
 	UncleHash   common.Hash    `json:"sha3Uncles"       gencodec:"required"`
 	Coinbase    common.Address `json:"miner"`
 	Root        common.Hash    `json:"stateRoot"        gencodec:"required"`
