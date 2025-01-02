@@ -135,7 +135,15 @@ type Header struct {
 	// 继续在同一高度挖矿，导致出现同一高度两个甚至多个合法区块的情况，那为了解决这个临时性分叉的问题，又同时要解决利益分配
 	// 和激励快速合并等问题，PoW采用GHOST协议来处理这一问题。而PoS协议不是算力竞争，而是质押和验证，随机选择验证者，
 	// 然后通过投票验证来证明新区块的合法性，这就使得不会产生PoW的叔父区块和临时性分叉问题了
-	UncleHash   common.Hash    `json:"sha3Uncles"       gencodec:"required"`
+	UncleHash common.Hash `json:"sha3Uncles"       gencodec:"required"`
+	// 挖到这个区块的矿工地址，区块奖励会给到这个地址
+	// 在PoS中，其实这个地址叫做区块提议者(Proposer)更合适，因为从PoS的机制来看，已经不存在矿工了
+	// 在PoS中，是根据随机算法从质押的验证者中选择出区块提议者，在经过验证区块合法性验证后，奖励给到这个地址
+	// 所以，这个地址其实现在交区块提议者更合适，但是为了向后兼容性，依然保留miner这个名字
+	// 这里说一下以太坊的地址类型，长度是固定的20个字节
+	// 如果是EOA账户，就是公钥取Keccak256哈希值的后20个字节
+	// 如果是合约账户，就是创建者地址和交易nonce的RLP编码，取Keccak256哈希值的后20个字节
+	// 这里拓展讲一下RLP编码，就记住这是一个序列化格式，方便传输数据就行了
 	Coinbase    common.Address `json:"miner"`
 	Root        common.Hash    `json:"stateRoot"        gencodec:"required"`
 	TxHash      common.Hash    `json:"transactionsRoot" gencodec:"required"`
