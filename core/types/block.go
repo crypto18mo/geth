@@ -122,6 +122,9 @@ type Header struct {
 	// 由于这个算法具备输出长度固定，抗碰撞性，防篡改性，以及高效性，使得这个算法在以太坊中被广泛使用
 	// 在Header结构中就可以看到，计算Header的哈希值，就是对区块头的RLP编码取Keccak256得到的。
 	// 此外，状态树Root,交易树TxHash，数据树ReceiptHash等Merkle树的根哈希值，也都是通过这个算法得到的
+	// json标签和gencodec标签，就是为了上面的那个go:generate自动生成代码用的
+	// json后面的是JSON在序列化和反序列化时候的键名
+	// gencodec:"required"这个表示在JSON解码的时候，这个字段必须存在，这一逻辑在生成的代码中可以看到具体实现
 	ParentHash  common.Hash    `json:"parentHash"       gencodec:"required"`
 	UncleHash   common.Hash    `json:"sha3Uncles"       gencodec:"required"`
 	Coinbase    common.Address `json:"miner"`
