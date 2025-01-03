@@ -157,7 +157,10 @@ type Header struct {
 	// https://www.bilibili.com/video/BV1Vt411X7JF/?p=16&share_source=copy_web&vd_source=df3799c6f2b9ee0208ee286c291041ee
 	// 下面这个文章中的插图很好地描述了这个Root和状态树的关系，以及状态树中账户的结构
 	// https://learnblockchain.cn/books/geth/part1/block.html
-	Root        common.Hash `json:"stateRoot"        gencodec:"required"`
+	Root common.Hash `json:"stateRoot"        gencodec:"required"`
+	// 这个值是当前区块中所有交易形成的Merkle树的根哈希
+	// 这个比较像比特币中的交易树，有了这个树，就可以快速的验证一笔交易是否存在于这个区块中
+	// 与Root配合，Root保证了交易之后世界树状态，而TxHash保证了交易数据的唯一性和完整性
 	TxHash      common.Hash `json:"transactionsRoot" gencodec:"required"`
 	ReceiptHash common.Hash `json:"receiptsRoot"     gencodec:"required"`
 	Bloom       Bloom       `json:"logsBloom"        gencodec:"required"`
