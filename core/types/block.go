@@ -144,19 +144,31 @@ type Header struct {
 	// 如果是EOA账户，就是公钥取Keccak256哈希值的后20个字节
 	// 如果是合约账户，就是创建者地址和交易nonce的RLP编码，取Keccak256哈希值的后20个字节
 	// 这里拓展讲一下RLP编码，就记住这是一个序列化格式，方便传输数据就行了
-	Coinbase    common.Address `json:"miner"`
-	Root        common.Hash    `json:"stateRoot"        gencodec:"required"`
-	TxHash      common.Hash    `json:"transactionsRoot" gencodec:"required"`
-	ReceiptHash common.Hash    `json:"receiptsRoot"     gencodec:"required"`
-	Bloom       Bloom          `json:"logsBloom"        gencodec:"required"`
-	Difficulty  *big.Int       `json:"difficulty"       gencodec:"required"`
-	Number      *big.Int       `json:"number"           gencodec:"required"`
-	GasLimit    uint64         `json:"gasLimit"         gencodec:"required"`
-	GasUsed     uint64         `json:"gasUsed"          gencodec:"required"`
-	Time        uint64         `json:"timestamp"        gencodec:"required"`
-	Extra       []byte         `json:"extraData"        gencodec:"required"`
-	MixDigest   common.Hash    `json:"mixHash"`
-	Nonce       BlockNonce     `json:"nonce"`
+	Coinbase common.Address `json:"miner"`
+	// 这个Root是状态树在执行完这个区块中所有交易之后的根哈希
+	// 以太坊的状态树是一棵MPT结构，他表示了整个以太坊中所有账户的状态
+	// 这个值非常重要，以太坊又被成为一个由交易驱动的状态机，而这个状态机的当前状态就由这个根哈希来表示
+	// 在所有账户状态中，只要有一点点不同，这个根哈希也会产生巨大的不同，所以这个值可以用来描述所有账户的一种状态，
+	// 并且与所有账户的另一种状态做很好的区分，起到了防止篡改的功能，这是以太坊共识机制的形成基础
+	// 通俗点说，就是我需要确保整个以太坊这个世界中的状态是没有一点点改变的，要怎么确保呢？就是使用这个MPT这个结构
+	// 将所有账户取哈希，最后得到这个根哈希。而只要任意账户有一点点不同，那么这个根哈希就会有不同。而只要这个根哈希相同，
+	// 就可以认为所有账户的状态都是完全一样的，不必每个账户都比较，只需要比较这个根哈希就可以了，达到快速验证的目的
+	// 下面这个视频详细的描述了以太坊状态树是如何一步步被设计出来的：
+	// https://www.bilibili.com/video/BV1Vt411X7JF/?p=16&share_source=copy_web&vd_source=df3799c6f2b9ee0208ee286c291041ee
+	// 下面这个文章中的插图很好地描述了这个Root和状态树的关系，以及状态树中账户的结构
+	// https://learnblockchain.cn/books/geth/part1/block.html
+	Root        common.Hash `json:"stateRoot"        gencodec:"required"`
+	TxHash      common.Hash `json:"transactionsRoot" gencodec:"required"`
+	ReceiptHash common.Hash `json:"receiptsRoot"     gencodec:"required"`
+	Bloom       Bloom       `json:"logsBloom"        gencodec:"required"`
+	Difficulty  *big.Int    `json:"difficulty"       gencodec:"required"`
+	Number      *big.Int    `json:"number"           gencodec:"required"`
+	GasLimit    uint64      `json:"gasLimit"         gencodec:"required"`
+	GasUsed     uint64      `json:"gasUsed"          gencodec:"required"`
+	Time        uint64      `json:"timestamp"        gencodec:"required"`
+	Extra       []byte      `json:"extraData"        gencodec:"required"`
+	MixDigest   common.Hash `json:"mixHash"`
+	Nonce       BlockNonce  `json:"nonce"`
 
 	// BaseFee was added by EIP-1559 and is ignored in legacy headers.
 	BaseFee *big.Int `json:"baseFeePerGas" rlp:"optional"`
