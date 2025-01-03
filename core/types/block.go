@@ -198,14 +198,21 @@ type Header struct {
 	// 再看big.Int这个类型，big是Go语言标准库中的包，用来表示任意精度的整数和浮点数
 	// Go内置的类型是int64，最大就是9.2*10的18次方，但是在以太坊中，1ETH就是10的18次wei，所以Go默认的数字类型不能被使用，
 	// 会溢出，所以，就需要使用big.Int
-	Difficulty *big.Int    `json:"difficulty"       gencodec:"required"`
-	Number     *big.Int    `json:"number"           gencodec:"required"`
-	GasLimit   uint64      `json:"gasLimit"         gencodec:"required"`
-	GasUsed    uint64      `json:"gasUsed"          gencodec:"required"`
-	Time       uint64      `json:"timestamp"        gencodec:"required"`
-	Extra      []byte      `json:"extraData"        gencodec:"required"`
-	MixDigest  common.Hash `json:"mixHash"`
-	Nonce      BlockNonce  `json:"nonce"`
+	Difficulty *big.Int `json:"difficulty"       gencodec:"required"`
+	// Number表示区块高度，虽然在写注释的这一刻，区块高度只是一个8位数，但是为了高瞻远瞩，依然使用了big.Int
+	Number *big.Int `json:"number"           gencodec:"required"`
+	// GasLimit表示这个区块最大可消耗的Gas，通过这个值来限制一个区块中交易的数量
+	// 这个值可以被动态调整的，也就是如果当前的区块中所消耗的Gas数量是超过这个Limit的一半的话，那么矿工就有权力去增加一点Limit
+	// 反之，如果消耗的Gas数量小于Limit的一半的话，就可以减少这个Limit，当然，矿工有权力不做调整。
+	// 这个调整的初衷，就是为了满足当前交易数量的需求，目标是gas的使用占用这个Limit的一半，用多了就把Limit增大些，用少了就减一些
+	GasLimit uint64 `json:"gasLimit"         gencodec:"required"`
+	// GasUsed表示当前区块所有交易所实际消耗的Gas总和
+	// 这个值和上面提到的GasLimit搭配，就可以反应网络的拥堵情况，进而对应的调整GasLimit和BaseFee
+	GasUsed   uint64      `json:"gasUsed"          gencodec:"required"`
+	Time      uint64      `json:"timestamp"        gencodec:"required"`
+	Extra     []byte      `json:"extraData"        gencodec:"required"`
+	MixDigest common.Hash `json:"mixHash"`
+	Nonce     BlockNonce  `json:"nonce"`
 
 	// BaseFee was added by EIP-1559 and is ignored in legacy headers.
 	BaseFee *big.Int `json:"baseFeePerGas" rlp:"optional"`
