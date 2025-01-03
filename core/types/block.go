@@ -160,8 +160,12 @@ type Header struct {
 	Root common.Hash `json:"stateRoot"        gencodec:"required"`
 	// 这个值是当前区块中所有交易形成的Merkle树的根哈希
 	// 这个比较像比特币中的交易树，有了这个树，就可以快速的验证一笔交易是否存在于这个区块中
-	// 与Root配合，Root保证了交易之后世界树状态，而TxHash保证了交易数据的唯一性和完整性
-	TxHash      common.Hash `json:"transactionsRoot" gencodec:"required"`
+	// 与Root配合，Root保证了交易之后世界树状态的唯一性，而TxHash保证了交易数据的唯一性
+	TxHash common.Hash `json:"transactionsRoot" gencodec:"required"`
+	// 与交易树相似，收据树是将所有的交易执行的结果形成一棵Merkle树，然后这个ReceiptHash就是这个树的根哈希
+	// 这个值保证了交易收据的唯一性，也可以快速验证一笔交易的执行结果是否存在于这个区块中
+	// 拓展一下，交易收据对于观察区块中的交易到底发生了什么非常有帮助，里面包含了交易是否成功，Gas使用量，Logs等信息
+	// 所以很多安全人员和Trader对这些数据都很感兴趣
 	ReceiptHash common.Hash `json:"receiptsRoot"     gencodec:"required"`
 	Bloom       Bloom       `json:"logsBloom"        gencodec:"required"`
 	Difficulty  *big.Int    `json:"difficulty"       gencodec:"required"`
