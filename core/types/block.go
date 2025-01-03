@@ -165,17 +165,27 @@ type Header struct {
 	// 与交易树相似，收据树是将所有的交易执行的结果形成一棵Merkle树，然后这个ReceiptHash就是这个树的根哈希
 	// 这个值保证了交易收据的唯一性，也可以快速验证一笔交易的执行结果是否存在于这个区块中
 	// 拓展一下，交易收据对于观察区块中的交易到底发生了什么非常有帮助，里面包含了交易是否成功，Gas使用量，Logs等信息
-	// 所以很多安全人员和Trader对这些数据都很感兴趣
+	// 所以很多安全人员和Trader对这些数据都很感兴趣，有一个getBlockRecepits方法，就是专门取区块中所有交易的Receipts的
 	ReceiptHash common.Hash `json:"receiptsRoot"     gencodec:"required"`
-	Bloom       Bloom       `json:"logsBloom"        gencodec:"required"`
-	Difficulty  *big.Int    `json:"difficulty"       gencodec:"required"`
-	Number      *big.Int    `json:"number"           gencodec:"required"`
-	GasLimit    uint64      `json:"gasLimit"         gencodec:"required"`
-	GasUsed     uint64      `json:"gasUsed"          gencodec:"required"`
-	Time        uint64      `json:"timestamp"        gencodec:"required"`
-	Extra       []byte      `json:"extraData"        gencodec:"required"`
-	MixDigest   common.Hash `json:"mixHash"`
-	Nonce       BlockNonce  `json:"nonce"`
+	// Bloom是一个2048位的布隆过滤器，用来快速检查一个事件日志(Event Logs)是否存在与区块中，同时存储空间也不多，
+	// 只要这个事件是存在的话，一定不会漏掉，但缺点是存在误判
+	// 简单来说，布隆过滤器就是先生成一个2048位的大数组，每个位置只有0或者1，
+	// 然后将日志中的事件计算出需要占用哪几个位置，将相应的位置置1，对于每条日志，所有的Topics和Data都会被布隆过滤器使用
+	// 比如，一个Transfer事件，这其中这个事件的方法的签名Transfer(address,address,uint256)，
+	// from地址，to地址，和Data都会被布隆过滤器使用，更新到大数组中，其中Data存的是Data的哈希值再经过布隆过滤器计算后的值
+	// 经过多个事件之后，一部分位置保持为0，一部分就变为1了。然后在查找的时候，就先把要查的日志计算出位置，然后去大数组去找，
+	// 如果都是1，那么就证明有可能这个区块中存在这个事件，但如果有不是1的，那说明这个区块中一定不存在这个事件，以此来实现快速查找
+	// 下面这个视频就是详细讲述布隆过滤器是如何使用的：
+	// https://www.bilibili.com/video/BV1Vt411X7JF/?p=17&share_source=copy_web&vd_source=df3799c6f2b9ee0208ee286c291041ee
+	Bloom      Bloom       `json:"logsBloom"        gencodec:"required"`
+	Difficulty *big.Int    `json:"difficulty"       gencodec:"required"`
+	Number     *big.Int    `json:"number"           gencodec:"required"`
+	GasLimit   uint64      `json:"gasLimit"         gencodec:"required"`
+	GasUsed    uint64      `json:"gasUsed"          gencodec:"required"`
+	Time       uint64      `json:"timestamp"        gencodec:"required"`
+	Extra      []byte      `json:"extraData"        gencodec:"required"`
+	MixDigest  common.Hash `json:"mixHash"`
+	Nonce      BlockNonce  `json:"nonce"`
 
 	// BaseFee was added by EIP-1559 and is ignored in legacy headers.
 	BaseFee *big.Int `json:"baseFeePerGas" rlp:"optional"`
