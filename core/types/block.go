@@ -224,9 +224,12 @@ type Header struct {
 	// 而且这两家在Etherscan的页面上，还有MEV Info的页面，来说明这个区块他们获得了多少MEV价值，以及转账记录
 	// Extra是一个字节数组类型，最大长度是32个字节，但是在Etherscan中，有一些看起来是超过了32个字符，不过一些字符前面有Hex:字样，
 	// 说明是十六进制，两个字符转换为一个字符，所以转换之后，就没有超过32个字节，比如https://etherscan.io/block/21547638
-	Extra     []byte      `json:"extraData"        gencodec:"required"`
+	Extra []byte `json:"extraData"        gencodec:"required"`
+	// MixDigest是一个在挖矿过程中的中间结果，在PoW时期用于和Nonce配合，检验生成的Nonce是否满足难度要求
+	// 在以太坊转向PoS之后，这个值失去了实际意义，为了向后兼容性，没有删除
 	MixDigest common.Hash `json:"mixHash"`
-	Nonce     BlockNonce  `json:"nonce"`
+	// 在PoW时期，这个Nonce就是矿工苦苦挖的值，挖到合适的Nonce，就是挖到了区块，在以太坊转向PoS之后，这个值失去了往日光辉
+	Nonce BlockNonce `json:"nonce"`
 
 	// BaseFee was added by EIP-1559 and is ignored in legacy headers.
 	BaseFee *big.Int `json:"baseFeePerGas" rlp:"optional"`
