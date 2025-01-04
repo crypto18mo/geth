@@ -268,6 +268,7 @@ type Header struct {
 	// 现在以太坊的安全性，其实不在主网，而是在信标链，所以信标链也叫做共识层，主网是需要无条件相信信标链上的提款记录和交易信息等
 	// 那共识层以前依靠PoW，现在依靠PoS共识协议，质押与验证这个流程，之前也提到过，通过这个协议来保证链的防篡改性
 	// 而且，在以太坊转向PoS共识协议之后，51%攻击已经不再适用，需要超过2/3的总质押，才可以发动攻击，攻击成本更高了
+	// 所以，现在以太坊其实是有四棵树，状态树，交易树，收据树和提款树
 	WithdrawalsHash *common.Hash `json:"withdrawalsRoot" rlp:"optional"`
 
 	// BlobGasUsed was added by EIP-4844 and is ignored in legacy headers.
@@ -281,12 +282,18 @@ type Header struct {
 	BlobGasUsed *uint64 `json:"blobGasUsed" rlp:"optional"`
 
 	// ExcessBlobGas was added by EIP-4844 and is ignored in legacy headers.
+	// 这个值表示实际使用的BlobGas超过设定值的部分，根据这个值来反应Blob的使用情况，进而调整BlobGas的价格，和BaseFee类似
 	ExcessBlobGas *uint64 `json:"excessBlobGas" rlp:"optional"`
 
 	// ParentBeaconRoot was added by EIP-4788 and is ignored in legacy headers.
+	// 这个值记录的是父信标链区块的哈希值，这个值和ParentHash的原理一样，就是将当前区块和信标链区块联系起来
 	ParentBeaconRoot *common.Hash `json:"parentBeaconBlockRoot" rlp:"optional"`
 
 	// RequestsHash was added by EIP-7685 and is ignored in legacy headers.
+	// 这个EIP现在还没有上线，但是我觉得这应该是所有请求的Merkle树的根哈希值
+	// 就好比交易树把所有交易组合成一棵树，这里就是把所有的请求组成一棵树，
+	// 对于请求这个类型，我自己的理解就是一些系统级别的事情，而非应用层的转账，执行智能合约这种操作，
+	// 比如跨链请求，Rollup批处理数据这种请求，以太坊希望这类操作也被记录下来，所以设计了这个变量
 	RequestsHash *common.Hash `json:"requestsHash" rlp:"optional"`
 }
 
