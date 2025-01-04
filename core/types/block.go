@@ -271,6 +271,13 @@ type Header struct {
 	WithdrawalsHash *common.Hash `json:"withdrawalsRoot" rlp:"optional"`
 
 	// BlobGasUsed was added by EIP-4844 and is ignored in legacy headers.
+	// BlobGasUsed是用来说明BlobGas的使用数量。这里需要说明一下Blob这个东西，这个blob和rollups技术有关
+	// 在二层网络，打包了很多交易，然后这个blob，就是这些交易经过打包之后的数据包，然后这个数据包会上传到以太坊共识层，
+	// 那么这些交易也就会被以太坊主网确认。然后这个数据不走EVM，EVM也不会处理这些数据，在二层网络已经计算过了，
+	// 但是这些数据会作为这些交易的一个证据，去接受验证，通过这样，就将主网的计算压力转给了二层网络，这也是二层网络的存在目的之一
+	// 这个数据包需要在共识层临时存储一段时间，所以需要收取一些费用，也就是blobGas的由来
+	// 因为传输数据和存储所消耗的成本要比EVM执行交易少一些，所以Gas的定价不同，所以blobGas和主网的Gas定价是不同的
+	// 通过etherscan可以发现，那些二层网络，比如Base等二层网络，他们在提交数据包之后，都会显示这个blob info
 	BlobGasUsed *uint64 `json:"blobGasUsed" rlp:"optional"`
 
 	// ExcessBlobGas was added by EIP-4844 and is ignored in legacy headers.
