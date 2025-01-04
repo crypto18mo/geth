@@ -232,6 +232,19 @@ type Header struct {
 	Nonce BlockNonce `json:"nonce"`
 
 	// BaseFee was added by EIP-1559 and is ignored in legacy headers.
+	// BaseFee是区块Gas price的一部分，基础费用，是根据前一个区块的Gas使用情况来动态调整的，上面提到过，如果Gas的使用超过了GasLimit的一半，
+	// 那么这个BaseFee就涨价，来降低人们的交易的欲望，反之，如果小于一半，就降价，来促进人们的交易，通过这样的方式来减少网络和Gas价格的波动
+	// 区块产生的所有BaseFee是不会给到矿工手里的，而是会被燃烧掉，而区块中的小费，会给到矿工，或者叫做区块提议者手里
+	// 这里BaseFee的类型是一个指针类型，这里拓展一下，nil比较类似null，在Go语言中，是一些复杂类型的默认值，指针，接口，映射等
+	// 使用指针类型的好处是可以显式的表明这个值不存在，如果用big.Int，默认值是0，但是有可能这个Fee就是0，无法区分值不存在，还是值就是默认值
+	// 这里的标签rlp是optional，表示在解码的时候，是允许不存在的，会将这个变量的值设置为nil，不会报错
+	// 在标签中，也没有上面的gencodec:"required"标签，所以在解码JSON的时候，如果没有这个字段，那么直接忽略，也不会报错，
+	// 这个逻辑可以在自动生成的代码gen_header_json.go中查看
+	// 所以，一切的重点都在解码的部分，有可能会解码早期区块，不存在这个字段，由于没有gencodec的required，并且使用了rlp:optional
+	// 使得解码早期区块不会报错，而且由于是指针类型，变量设置为nil，显式的表明这个值不存在
+	// 这里再拓展一下，现在提议者的收益来自于区块的小费，协议层奖励和MEV的分成，现在没有区块奖励，所以在etherscan上，看到的区块奖励现在是0
+	// 至于协议层的奖励，简单说就是质押总量越高，那么单个区块奖励就越低，而且区块提议者和参与验证的验证者都会得到奖励，
+	// 这是一个动态计算的机制，而不是以前固定的2个ETH区块奖励
 	BaseFee *big.Int `json:"baseFeePerGas" rlp:"optional"`
 
 	// WithdrawalsHash was added by EIP-4895 and is ignored in legacy headers.
