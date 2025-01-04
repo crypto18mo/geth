@@ -208,8 +208,20 @@ type Header struct {
 	GasLimit uint64 `json:"gasLimit"         gencodec:"required"`
 	// GasUsed表示当前区块所有交易所实际消耗的Gas总和
 	// 这个值和上面提到的GasLimit搭配，就可以反应网络的拥堵情况，进而对应的调整GasLimit和BaseFee
-	GasUsed   uint64      `json:"gasUsed"          gencodec:"required"`
-	Time      uint64      `json:"timestamp"        gencodec:"required"`
+	GasUsed uint64 `json:"gasUsed"          gencodec:"required"`
+	// 当前区块生成的时间戳，现在是固定12秒，如果这个12秒没出块，那么就跳过，等下一个12秒再出块
+	Time uint64 `json:"timestamp"        gencodec:"required"`
+	// 一个字节数组，矿工可以写任意的数据，我觉得以后如果拓展的话，可以写一些额外的数据，然后由逻辑来解析，达到拓展功能的目的
+	// 这里拓展一下，提到了矿工，其实以太坊在转向PoS之后，就不存在矿工了，而是提议者，由提议者来提交区块
+	// 现在的以太坊，在挖矿，或者说生成区块的时候，有三种角色，提议者，构建者和验证者
+	// 我理解的提议者，构建者和验证者的关系是这样的。就是在现在的以太坊中，只要质押足够的ETH，就可以成为验证者，质押的越多，
+	// 就越有希望被随机算法选中，成为提议者。一旦被选中，成为提议者，那么就可以提交新区块，而此时，为了最大化他的收益，
+	// 他不自己选择交易来组装区块，而是选择从专业的构建者那里取有最大收益的区块，提交区块，接受验证。比如Titan Builder和Beaverbuild
+	// 接下来，验证者，也就是所有质押了ETH的账户，就可以开始验证这个区块的合法性，我觉得这个过程就是把这个区块中所有的交易都跑一遍，
+	// 如果这些交易都成功执行，而且计算结果和构建者的结果一样，而且其他共识规则也合法，比如时间戳，GasLimit，BaseFee等，
+	// 那么就表示这是一个合法的区块。然后验证者就开始投票，只要有2/3的投票超过，那么这个区块就可以上链
+	// 这就是为什么现在在Etherscan上，出块的基本上都是Titan Builder和Beaverbuild这两家，其实他们不是提议者，而是构建者
+	// 而且这两家在Etherscan的页面上，还有MEV Info的页面，来说明这个区块他们获得了多少MEV价值，以及转账记录
 	Extra     []byte      `json:"extraData"        gencodec:"required"`
 	MixDigest common.Hash `json:"mixHash"`
 	Nonce     BlockNonce  `json:"nonce"`
