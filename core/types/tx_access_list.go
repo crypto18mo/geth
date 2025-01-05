@@ -30,9 +30,15 @@ import (
 type AccessList []AccessTuple
 
 // AccessTuple is the element type of an access list.
+// 这里记录访问过的合约地址，以及合约中storage的slot列表
 type AccessTuple struct {
-	Address     common.Address `json:"address"     gencodec:"required"`
-	StorageKeys []common.Hash  `json:"storageKeys" gencodec:"required"`
+	Address common.Address `json:"address"     gencodec:"required"`
+	// 这里注意一下类型，是common.Hash，为什么要用Hash，而不是普通的int？
+	// 这是因为storage的长度就是2的256次方，如果用普通的int，一些位置就会超出范围
+	// 而common.Hash也是256位，用这个类型的话，可以完美匹配storage的长度
+	// 这里拓展一下，智能合约的storage，本质上就是一个长度为2的256次方的超级数组
+	// 数组中每个位置，是一个32字节的slot，通过键值对的形式，完成了数据的存储
+	StorageKeys []common.Hash `json:"storageKeys" gencodec:"required"`
 }
 
 // StorageKeys returns the total number of storage keys in the access list.

@@ -383,7 +383,9 @@ func (h *Header) EmptyReceipts() bool {
 
 // Body is a simple (mutable, non-safe) data container for storing and moving
 // a block's data contents (transactions and uncles) together.
+// 这个Body并不是使用在区块中的数据结构，而是为了方便统一处理和传输Body而封装的结构
 type Body struct {
+	// 区块中所有的交易
 	Transactions []*Transaction
 	Uncles       []*Header
 	Withdrawals  []*Withdrawal `rlp:"optional"`

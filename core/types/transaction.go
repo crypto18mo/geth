@@ -52,7 +52,10 @@ const (
 )
 
 // Transaction is an Ethereum transaction.
+// 以太坊的交易
 type Transaction struct {
+	// 这个inner是交易的核心内容，包含了交易的共识内容，也就是需要上链的内容，
+	// 包含发送方，接收方，金额，Gas等信息
 	inner TxData    // Consensus contents of a transaction
 	time  time.Time // Time first seen locally (spam avoidance)
 
@@ -72,22 +75,47 @@ func NewTx(inner TxData) *Transaction {
 // TxData is the underlying data of a transaction.
 //
 // This is implemented by DynamicFeeTx, LegacyTx and AccessListTx.
+// 这个TxData包含了交易中的核心内容
+// 这是一个接口类型，这就意味着交易这个类型可以被拓展，这和Java的设计思想一样
+// 比如不同版本的以太坊，对于gas的计算方式就不同了，那么对于gas()只要有不同的实现即可
+// 所有实现了所有接口中方法的类型，都可以被当作是TxData
+// 现在以太坊有DynamicFeeTx, LegacyTx and AccessListTx这三种类型实现了这个接口
 type TxData interface {
+	// 返回交易的类型，是传统的交易，还是新协议的交易
 	txType() byte // returns the type ID
+	// 深拷贝方法，先初始化所有字段，这是为了将所有包括指针类型等类型都独立分配内存，
+	// 不要出现和旧的数据产生共享状态，新旧之间互相独立，互不影响。然后，再复制原数据到新的对象中
 	copy() TxData // creates a deep copy and initializes all fields
 
+	// 链的ID，通过链ID，可以避免其他链的重放攻击
 	chainID() *big.Int
+	// 这是记录访问过的合约，和合约中storage的slot地址的列表，通过这个列表，
+	// EVM可以高效访问，节省第一次访问所产生的Gas，所以这个列表是一种优化机制
+	// 白话说就是让EVM通过这个列表，知道这笔交易都访问了哪些合约及合约的哪些slot，先加载好
 	accessList() AccessList
+	// inputdata，合约调用的输入信息
 	data() []byte
+	// 这笔交易的gas限额
 	gas() uint64
+	// gas的单价，在不同类型的交易中，这个值的算法也不同，在传统的交易中，这个价格就是用户愿意出的Gas价格，
+	// EIP1559之后，使用effectiveGasPrice()这个方法来计算Gas价格，这个方法就不再使用了
 	gasPrice() *big.Int
+	// 小费的价格上限
 	gasTipCap() *big.Int
+	// Gas单价的上限
 	gasFeeCap() *big.Int
+	// 这笔交易发送的ETH数量
 	value() *big.Int
+	// 发送者的Nonce，用于防止重放攻击
 	nonce() uint64
+	// 这笔交易的接收地址，如果地址为nil，就是合约创建交易
 	to() *common.Address
 
+	// 交易签名的原始值，签名就是公私钥这一套东西，v，r是签名结果，s是用来恢复公钥的
+	// 我自己的推特讲过这方面的内容：https://x.com/cryptobobo123/status/1695799627864506661
 	rawSignatureValues() (v, r, s *big.Int)
+	// 当交易者完成对交易的签名之后，通过这个方法，可以把签名设置到交易中
+	// 注意这里有chainId，这是为了防止其他链的重放攻击
 	setSignatureValues(chainID, v, r, s *big.Int)
 
 	// effectiveGasPrice computes the gas price paid by the transaction, given
@@ -96,9 +124,29 @@ type TxData interface {
 	// Unlike other TxData methods, the returned *big.Int should be an independent
 	// copy of the computed value, i.e. callers are allowed to mutate the result.
 	// Method implementations can use 'dst' to store the result.
+	// 在EIP1559之后，这个价格是取用户总Gas上限和baseFee加最大小费中小的那一个
+	// 为了能够让调用者可以修改返回的值，同时又不影响原始数据，所以需要先声明一个内存来存储返回值
+	// 这里的dst就是用来存储结果的，把dst返回，调用者如果有需要，可以修改dst
+	// 其实这是Go的一种常见的设计模式，先声明一个内存，然后传如方法，处理后再返回，来避免修改原始数据
 	effectiveGasPrice(dst *big.Int, baseFee *big.Int) *big.Int
 
+	// 用于对交易进行编码，方便传输或者存储
+	// bytes.Buffer是Go标准库中的一个结构，用来高效的构建和操作字节序列的
+	// 可以把这个Buffer里面为一个足够大的缓冲区，在这里面操作字节数据，避免频繁的申请内存
+	// 这里拓展一下，我们看现在这个interface中，有很多的方法需要被实现，那这些方法在实现的时候，
+	// 其实都是由被实现的那个类的实例调用的，类似:
+	/*
+		func (tx *DynamicFeeTx) encode(b *bytes.Buffer) error {
+		return rlp.Encode(b, tx)
+		}
+	*/
+	// 所以，看起来形参要传一个Buffer进去，但是要编码的数据在哪里呢？其实就是在这个实例中
+	// 上面的实现也看到了，rlp.Encode里面，是有这个实例tx的
+	// 另外，返回值好像也没告诉我们编码之后的值在哪里啊？只返回了一个error，其实值存在了Buffer中
+	// 通过这个Buffer类型的实例的Bytes()，就可以拿到编码之后的字节数组
 	encode(*bytes.Buffer) error
+	// 对交易的编码进行解码，得到交易对象。和上面同理，这个方法会被交易类型的实例去实现，
+	// 那么在解码的时候，把交易类型的实例传进去，把实例根据解码之后的内容更新，达到了解码的目的
 	decode([]byte) error
 }
 
