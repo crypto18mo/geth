@@ -55,6 +55,11 @@ func getPooledBuffer(size uint64) ([]byte, *bytes.Buffer, error) {
 }
 
 // rlpHash encodes x and hashes the encoded bytes.
+// 这个方法对任意类型先rlp编码，再取哈希值
+// x作为形参，他的类型是interface{}，这是一个特殊的类型，表示可以接受任意类型的值
+// Go作为强类型语言，形参必须要指定类型，但是为了想接受任意类型，所以就可以使用interface{}来表示接受任意类型
+// 其实这是接口的一种特殊的用法，就是空接口，interface{}，空接口可以表示任意类型，因为任意类型都实现了空接口
+// 像这个方法，可以对任意类型取哈希，所以就适合用interface{}，Go的空接口有点像Java的Object类，所有类的基类
 func rlpHash(x interface{}) (h common.Hash) {
 	sha := hasherPool.Get().(crypto.KeccakState)
 	defer hasherPool.Put(sha)

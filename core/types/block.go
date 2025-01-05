@@ -298,14 +298,26 @@ type Header struct {
 }
 
 // field type overrides for gencodec
+// 这个类型是被gencodec使用的，go语言在自动编写json编解码的代码的时候，会把这些变量的类型转换成这个类中的类型
+// 这么做的目的是为了方便变成json之后的存储，传输，阅读等，通过阅读编解码的代码可以发现，当变回go对象的时候，类型又变回去了
 type headerMarshaling struct {
-	Difficulty    *hexutil.Big
-	Number        *hexutil.Big
-	GasLimit      hexutil.Uint64
-	GasUsed       hexutil.Uint64
-	Time          hexutil.Uint64
-	Extra         hexutil.Bytes
-	BaseFee       *hexutil.Big
+	// 这个*hexutil.Big是提供了对大整数的十六进制编码的支持，因为json不支持大整数，所以要把大整数变成十六进制字符串
+	// 而使用指针类型，是因为Big是一个复杂类型，这样做可以节省内存空间
+	Difficulty *hexutil.Big
+	Number     *hexutil.Big
+	GasLimit   hexutil.Uint64
+	GasUsed    hexutil.Uint64
+	Time       hexutil.Uint64
+	Extra      hexutil.Bytes
+	BaseFee    *hexutil.Big
+	// gencodec有一个规则，就是如果在结构体中没有的字段，比如这个Hash，那么gencodec就寻找相同名字的方法，
+	// 找到之后，gencodec会假定这个方法返回的值就是这个字段的值
+	// 之所以不把Hash放在header结构中，是因为这个值是基于区块头其他的值取哈希得到的，是需要动态计算的，
+	// 所以，在生成json的时候，其他值都确定了，此时就可以计算出这个值了
+	// 这个值不能像header中的其他字段一样直接赋值，而是基于别的变量来决定的
+	// 由于Hash没有在header结构中，所以在反序列化的时候，header结构是接收不到来自json的Hash值的
+	// 所以这个值只是为了给到外部使用，比如etherscan可以直接显示这个值，不必自己算
+	// 反序列化也不需要这个Hash这个值，可以自己算出来
 	Hash          common.Hash `json:"hash"` // adds call to Hash() in MarshalJSON
 	BlobGasUsed   *hexutil.Uint64
 	ExcessBlobGas *hexutil.Uint64
@@ -313,6 +325,8 @@ type headerMarshaling struct {
 
 // Hash returns the block hash of the header, which is simply the keccak256 hash of its
 // RLP encoding.
+// 取区块头在rlp编码之后的哈希值。对于rlp，记住这是将复杂的结构变成紧凑的字节数组的序列化方法就可以了
+// go语言中，形参是h *Header这种的，就表示这个方法属于Header类型的实例
 func (h *Header) Hash() common.Hash {
 	return rlpHash(h)
 }
