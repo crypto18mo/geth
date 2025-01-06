@@ -29,11 +29,21 @@ import (
 //go:generate go run ../../rlp/rlpgen -type Withdrawal -out gen_withdrawal_rlp.go
 
 // Withdrawal represents a validator withdrawal from the consensus layer.
+// 提款结构
 type Withdrawal struct {
-	Index     uint64         `json:"index"`          // monotonically increasing identifier issued by consensus layer
-	Validator uint64         `json:"validatorIndex"` // index of validator associated with withdrawal
-	Address   common.Address `json:"address"`        // target address for withdrawn ether
-	Amount    uint64         `json:"amount"`         // value of withdrawal in Gwei
+	// 一个提款记录在信标链唯一的id
+	Index uint64 `json:"index"` // monotonically increasing identifier issued by consensus layer
+	// 这是验证者的id，是验证者的唯一标识符
+	// 如果观察etherscan的话，会发现这个index是依次递增的，这是因为在协议层有一个从小到大按顺序寻找可提款Validator的机制
+	// 相关的文章可以看这一篇：https://www.ethereum.cn/Eth2/understanding-withdrawals
+	// https://etherscan.io/txsBeaconWithdrawal?block=21568423 这个区块中，就没有1534639，因为他不需要提款
+	// 所以，提款或者退出质押，并不是马上就能够执行的，是需要等待的，现在12秒出一个区块，那么一小时能处理4800笔提款
+	// 之所以这样设计，可以防止网络拥堵，也可以防止退出质押的挤兑
+	Validator uint64 `json:"validatorIndex"` // index of validator associated with withdrawal
+	// 提款的接收地址，很多验证者可能会使用同一个地址来收款
+	Address common.Address `json:"address"` // target address for withdrawn ether
+	// 提款金额
+	Amount uint64 `json:"amount"` // value of withdrawal in Gwei
 }
 
 // field type overrides for gencodec

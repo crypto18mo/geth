@@ -387,8 +387,10 @@ func (h *Header) EmptyReceipts() bool {
 type Body struct {
 	// 区块中所有的交易
 	Transactions []*Transaction
-	Uncles       []*Header
-	Withdrawals  []*Withdrawal `rlp:"optional"`
+	// 以太坊转向PoS之后，叔父区块就不用了
+	Uncles []*Header
+	// 提款列表
+	Withdrawals []*Withdrawal `rlp:"optional"`
 }
 
 // Block represents an Ethereum block.
