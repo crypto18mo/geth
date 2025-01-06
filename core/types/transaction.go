@@ -56,8 +56,14 @@ const (
 type Transaction struct {
 	// 这个inner是交易的核心内容，包含了交易的共识内容，也就是需要上链的内容，
 	// 包含发送方，接收方，金额，Gas等信息
-	inner TxData    // Consensus contents of a transaction
-	time  time.Time // Time first seen locally (spam avoidance)
+	inner TxData // Consensus contents of a transaction
+	// 这个时间是当前的节点第一次看到这笔交易的时间，记录这个时间可以用来防止垃圾交易
+	// 作为节点，会收到一个个交易，然后这些交易被会放入到交易池中，等待被打包进区块。那有了这个时间，
+	// 就可以查看太长时间没有被打包的交易，删除他们，以防止交易池被垃圾交易填满
+	// 也可以根据时间来排除那些短时间重复发送的垃圾交易
+	// 因为发送垃圾交易几乎是没有成本的，并不会消耗Gas，所以排除这些垃圾交易很有必要，减少网络和内存消耗
+	// 这个变量是和链上无关的，只是为了维护本地节点的交易而使用的，通过这个变量来识别本地节点中的垃圾交易
+	time time.Time // Time first seen locally (spam avoidance)
 
 	// caches
 	hash atomic.Pointer[common.Hash]
