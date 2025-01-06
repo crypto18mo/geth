@@ -31,9 +31,15 @@ var ErrInvalidChainId = errors.New("invalid chain id for signer")
 
 // sigCache is used to cache the derived sender and contains
 // the signer used to derive it.
+// 交易的发送者可以从交易的签名中推导出来，这个结构包含了发送者地址和签名方法
 type sigCache struct {
+	// 签名验证器，这个Signer是一个接口类型，专门用来处理签名
+	// 在节点第一次收到一个交易的时候，是需要对这个交易进行验证的，是需要计算from的，
+	// 而这个Signer，就是用来验证签名的，节点会根据以太坊版本选择Signer来做签名验证
+	// 节点拥有自己的Signer，在结束签名验证之后，将Signer和from缓存在这里，以便之后使用
 	signer Signer
-	from   common.Address
+	// 交易签名的地址
+	from common.Address
 }
 
 // MakeSigner returns a Signer based on the given chain config and block number.
@@ -161,20 +167,33 @@ func Sender(signer Signer, tx *Transaction) (common.Address, error) {
 //
 // Note that this interface is not a stable API and may change at any time to accommodate
 // new protocol rules.
+// Signer接口只负责验证和处理签名，不负责为交易签名，为交易签名需要私钥，不要被名字误导
+// 有了这个类，我们就可以知道交易的签名人是谁
 type Signer interface {
 	// Sender returns the sender address of the transaction.
+	// 这个方法，通过签名数据v，r，s，来推导出签名的公钥，然后推导出消息的签名地址
+	// 这里的Sender，是消息的签名者，而非将交易上链的那个地址
+	// 这个接口的最终目的就是为了计算一个交易的签名者是谁，也就是这个Sender
 	Sender(tx *Transaction) (common.Address, error)
 
 	// SignatureValues returns the raw R, S, V values corresponding to the
 	// given signature.
+	// 从签名中提取r，s，v，sig就是签名的字节数组，通过他们来恢复公钥
 	SignatureValues(tx *Transaction, sig []byte) (r, s, v *big.Int, err error)
+	// 返回签名器对应的链id，用来防止跨链重放攻击
 	ChainID() *big.Int
 
 	// Hash returns 'signature hash', i.e. the transaction hash that is signed by the
 	// private key. This hash does not uniquely identify the transaction.
+	// 这个hash返回的是一个交易在签名前的hash值，但正如注释所说，这并不是一个交易的唯一标识，
+	// 因为有可能两个交易，他们的内容是完全相同的（可以看一下实现了这个接口的类的这个方法，
+	// 这些类的这个Hash方法中的内容完全有可能是完全一样的），此时他们的哈希值是一样的
+	// 这两个相同的交易被不同的地址签名之后，变成了不同的交易，虽然他们的这个签名哈希相同，
+	// 也就是说，这个签名还没有包含签名信息，所以，这个哈希不能作为交易的唯一标识
 	Hash(tx *Transaction) common.Hash
 
 	// Equal returns true if the given signer is the same as the receiver.
+	// 比较两个签名器是否相同
 	Equal(Signer) bool
 }
 

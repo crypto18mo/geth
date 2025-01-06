@@ -55,7 +55,10 @@ const (
 // 以太坊的交易
 type Transaction struct {
 	// 这个inner是交易的核心内容，包含了交易的共识内容，也就是需要上链的内容，
-	// 包含发送方，接收方，金额，Gas等信息
+	// 包含接收方，金额，Gas等信息
+	// 有一个比较有意思的事情，就是这个交易信息中是没有包括交易的发起方的，
+	// 这个值其实是需要通过签名来推导出来的，我觉得这是以太坊故意为之，
+	// 因为一个交易，最重要的就是确定签名人，这一项不能够直接告诉，需要通过推导来确认，更安全
 	inner TxData // Consensus contents of a transaction
 	// 这个时间是当前的节点第一次看到这笔交易的时间，记录这个时间可以用来防止垃圾交易
 	// 作为节点，会收到一个个交易，然后这些交易被会放入到交易池中，等待被打包进区块。那有了这个时间，
@@ -67,8 +70,21 @@ type Transaction struct {
 	time time.Time // Time first seen locally (spam avoidance)
 
 	// caches
+	// 下面的hash，size，from都是基于交易而计算出的值，作为缓存保存
+	// 这里拓展一下，这个缓存只是为了本地的计算而缓存，而不是为了存起来之后其他节点不再计算
+	// 本质上节点之间是不信任的，所以需要独立验证，节点传播的交易中，只包含原始的交易数据
+	// 这个atomic是为了实现线程安全，我的理解是类似Java的synchronized，一个线程用了，这个变量其他线程就不能用了
+	// atomic.Pointer[common.Hash]是一个哈希类型的指针
+	// 这个hash是交易的哈希值，跟区块hash一个意思，是交易的唯一标识，用于区分不同的交易
 	hash atomic.Pointer[common.Hash]
+	// size是交易的大小，是交易RLP编码之后的字节长度
 	size atomic.Uint64
+	// from用来缓存和签名相关的信息，是一个sigCache类型
+	// 这里的from不是将交易提交到链上的from，而是这个交易的签名地址
+	// 对于链上来说，谁提交的不重要，重要的是交易签名者，所以在etherscan上，看到的交易中的from，
+	// 是交易签名者，而不是将交易提交到链上的广播者，以太坊协议也不记录提交交易的广播者
+	// 简单说，这个变量就记录一件事，就是谁为这个交易做的签名
+	// 我的推特之前提到过签名的整个流程：https://x.com/cryptobobo123/status/1695799627864506661
 	from atomic.Pointer[sigCache]
 }
 
