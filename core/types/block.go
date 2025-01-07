@@ -410,6 +410,28 @@ type Body struct {
 //
 //   - We do not copy body data on access because it does not affect the caches, and also
 //     because it would be too expensive.
+//
+// 以太坊的区块类型
+// 为了达到区块的不可变性，我的理解就是为了保持区块内容不轻易被修改，基于这个原则的区块内容访问机制
+// 在创建区块和访问区块头的时候，都是深拷贝，也就是返回独立的数据，这样可以防止对原始数据的修改
+// hash和size使用了atomic来保证线程安全
+// 当有新的body data加入区块的时候，此时返回区块的浅拷贝，这个和WithBody()方法是相关的，
+// 节点在接收一个区块的时候，并不是整体都接收，而是header和body分开传播，有可能先接收到区块头部，
+// 此时就需要声明一个区块对象，然后在接收到这个区块的body之后，就需要为区块添加Body
+// 而在添加Body的过程中，区块头是可以直接用的，所以，直接使用浅拷贝，得到header的引用，直接用
+// 这里可以发现，其实header总是不可变，只要生成了之后，要么不动，要么浅拷贝直接用
+// 所以，基于以上的方式，以太坊的区块达成了不可变性，创建区块，直接深拷贝，想看区块头，直接深拷贝
+// 添加体数据的时候，直接返回区块浅拷贝，生成好的header直接用
+// 总之，就是没有提供可以把原区块进行修改的机会，区块一旦生成，就没有机会修改了
+// 这也是区块这个类型最本质的地方，数据访问只返回副本，没有提供修改原始数据的方法
+// 这里拓展一下，就是关于Go语言的变量的可见性，不同于Java，没有public,private这样的修饰符
+// Go语言是通过变量首字母大小写来规范可见性，小写的就是private，只有同一包的可见
+// 大写的哪里都可见，相当于Public
+// 我对于可见性的理解，是为了让编码人员清楚，这个变量是被哪个范围使用的，不要乱引用引发错误
+// 而不是为了担心暴露变量给黑客什么的，代码都在自己手里，不必有这个担心
+// 这里还需要注意一点，就是对于体数据，访问的时候，返回的是原始数据，也就是说，是可以修改的，
+// 只不过即使可以修改，也不会影响区块链，因为header没有被修改，在验证的时候，修改的内容也不能形成共识
+// 所以，我觉得是基于性能的考量，没有返回拷贝，而是直接返回了引用
 type Block struct {
 	header       *Header
 	uncles       []*Header
@@ -422,6 +444,8 @@ type Block struct {
 	witness *ExecutionWitness
 
 	// caches
+	// atomic可以做到线程安全，这个hash和size都是计算出来的，如果多线程的话，
+	// 有可能因为同时访问这个变量，而引起计算错误。有了这个atomic，只有执行完才允许其他线程访问
 	hash atomic.Pointer[common.Hash]
 	size atomic.Uint64
 
@@ -578,6 +602,7 @@ func (b *Block) Transaction(hash common.Hash) *Transaction {
 }
 
 // Header returns the block header (as a copy).
+// 为了区块的不可变性，返回的是副本，而不是原始数据的引用
 func (b *Block) Header() *Header {
 	return CopyHeader(b.header)
 }
