@@ -476,6 +476,10 @@ type Block struct {
 }
 
 // "external" block encoding. used for eth protocol, etc.
+// 观察这个结构可以发现，这里面都是区块的核心内容，所以这个结构是为了将区块变成一种便于传输和序列化的结构，
+// 也就是说，当本地节点需要处理区块的时候，就用block结构的实例，里面啥都有，当区块需要向其他节点传输，
+// 就使用这个类型，只保留必要的数据。反之亦然，从广播接收到的区块也都是这种格式，收到后再转成block对象
+// 节点都是互相平等的，发出去的是这种格式，和你平等的节点，包括自己的任何节点，收到的也一定是这种格式
 type extblock struct {
 	Header      *Header
 	Txs         []*Transaction
