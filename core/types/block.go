@@ -63,8 +63,15 @@ func (n *BlockNonce) UnmarshalText(input []byte) error {
 
 // ExecutionWitness represents the witness + proof used in a verkle context,
 // to provide the ability to execute a block statelessly.
+// 这个结构提供了节点在没有完整状态下验证区块所需要的数据
+// 无状态以太坊是一种改进方案，通过这个方案，节点不需要保存完整的状态数据
+// 在验证交易和区块的时候，只需要见证数据，也就是下面这个结构的实例，即可完成验证
+// 这种方法不依赖本地的世界树状态，状态的改变的证明由VerkelProof来保证
+// 这种改进是巨大的，一方面是验证的效率提升，另一方面是，节点不再需要保存整个世界树的状态了
 type ExecutionWitness struct {
-	StateDiff   verkle.StateDiff    `json:"stateDiff"`
+	// 执行前后状态的差异，从pre-state到post-state
+	StateDiff verkle.StateDiff `json:"stateDiff"`
+	// Verkle树证明，这个Verkle树是Merkle树的改进，可以在没有兄弟节点的数据的情况下就做证明
 	VerkleProof *verkle.VerkleProof `json:"verkleProof"`
 }
 
@@ -433,25 +440,38 @@ type Body struct {
 // 只不过即使可以修改，也不会影响区块链，因为header没有被修改，在验证的时候，修改的内容也不能形成共识
 // 所以，我觉得是基于性能的考量，没有返回拷贝，而是直接返回了引用
 type Block struct {
-	header       *Header
-	uncles       []*Header
+	// 区块头
+	header *Header
+	// 叔父区块，以太坊转向PoS之后就不用了
+	uncles []*Header
+	// 区块中所有的交易
 	transactions Transactions
-	withdrawals  Withdrawals
+	// 区块中所有的提款
+	withdrawals Withdrawals
 
 	// witness is not an encoded part of the block body.
 	// It is held in Block in order for easy relaying to the places
 	// that process it.
+	// 这是一个执行见证，我个人理解执行见证就是一个证明，证明交易被执行了
+	// 这个执行见证不会被存储到链上，因为可以通过区块数据推导出来，所以没必要上链
+	// 这里说明一下，就是当前这个Block结构和在链上的区块是不一样的，这个结构包含了更多的数据
 	witness *ExecutionWitness
 
 	// caches
 	// atomic可以做到线程安全，这个hash和size都是计算出来的，如果多线程的话，
 	// 有可能因为同时访问这个变量，而引起计算错误。有了这个atomic，只有执行完才允许其他线程访问
+	// 这个hash保存的区块头的hash
 	hash atomic.Pointer[common.Hash]
+	// 区块的RLP编码的大小
 	size atomic.Uint64
 
 	// These fields are used by package eth to track
 	// inter-peer block relay.
-	ReceivedAt   time.Time
+	// 下面两个变量是为了追踪区块在节点之间传播而声明的
+	// 这个变量记录了节点收到这个区块的时间，这个时间和区块头中的区块生成时间可以做对比，计算出网络延迟
+	ReceivedAt time.Time
+	// 这个变量通常记录收到这个区块的节点，与区块中其他信息结合，就可以判断哪个节点连接速度块，
+	// 哪个节点总收到包含很多垃圾交易的区块等，进而对节点做不同的处理，比如不连他之类的
 	ReceivedFrom interface{}
 }
 
