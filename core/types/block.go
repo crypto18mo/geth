@@ -333,7 +333,7 @@ type headerMarshaling struct {
 // Hash returns the block hash of the header, which is simply the keccak256 hash of its
 // RLP encoding.
 // 取区块头在rlp编码之后的哈希值。对于rlp，记住这是将复杂的结构变成紧凑的字节数组的序列化方法就可以了
-// go语言中，形参是h *Header这种的，就表示这个方法属于Header类型的实例
+// go语言中，在方法名前面，还有一个括号，括号里面由类型的，就表示这个方法属于括号中的这个类型的实例
 func (h *Header) Hash() common.Hash {
 	return rlpHash(h)
 }
