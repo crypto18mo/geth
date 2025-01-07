@@ -492,6 +492,8 @@ type extblock struct {
 //
 // The body elements and the receipts are used to recompute and overwrite the
 // relevant portions of the header.
+// 创建一个新的区块对象，接收新区块所需要的数据，包括一个header，包含交易列表，叔父区块列表和提款列表的Body，
+// 收据列表和用于计算哈希的TrieHasher接口，返回一个区块对象
 func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher) *Block {
 	if body == nil {
 		body = &Body{}

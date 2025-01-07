@@ -49,14 +49,21 @@ const (
 )
 
 // Receipt represents the results of a transaction.
+// 收据类型，一个交易执行之后产生的交易收据
 type Receipt struct {
 	// Consensus fields: These fields are defined by the Yellow Paper
-	Type              uint8  `json:"type,omitempty"`
-	PostState         []byte `json:"root"`
-	Status            uint64 `json:"status"`
+	// 交易类型，由Legacy交易，和EIP-1559交易等，这个根据以太坊当前版本自动选择
+	uint8 `json:"type,omitempty"`
+	// 交易执行之后的全局状态树的根哈希，现在不用了
+	PostState []byte `json:"root"`
+	// 显示交易是否成功
+	Status uint64 `json:"status"`
+	// 当前区块中，包含该交易的所有交易所消耗的Gas总数量
 	CumulativeGasUsed uint64 `json:"cumulativeGasUsed" gencodec:"required"`
-	Bloom             Bloom  `json:"logsBloom"         gencodec:"required"`
-	Logs              []*Log `json:"logs"              gencodec:"required"`
+	// 生成这个交易的布隆过滤器，等到所有交易都处理完，就会合并所有交易的过滤器，形成区块布隆过滤器
+	Bloom Bloom `json:"logsBloom"         gencodec:"required"`
+	// 交易过程中生成的所有事件日志，很多开发者都是通过这个log来观察交易到底都做了什么
+	Logs []*Log `json:"logs"              gencodec:"required"`
 
 	// Implementation fields: These fields are added by geth when processing a transaction.
 	TxHash            common.Hash    `json:"transactionHash" gencodec:"required"`
