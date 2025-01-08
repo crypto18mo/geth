@@ -627,6 +627,7 @@ func (tx *Transaction) WithSignature(signer Signer, sig []byte) (*Transaction, e
 }
 
 // Transactions implements DerivableList for transactions.
+// 这里是定义一种新的类型Transactions，这个类型的底层类型是[]*Transaction
 type Transactions []*Transaction
 
 // Len returns the length of s.

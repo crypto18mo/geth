@@ -529,8 +529,22 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 		// 用法就是包名.变量或者包名.方法。如果变量或者方法首字母是小写的，那么就只能在包内使用
 		b.header.TxHash = EmptyTxsHash
 	} else {
+		// 根据交易列表，计算出交易Merkle树的根哈希
+		// 这段代码Transactions(txs)，Go语言规定，如果两种变量的底层结构相同，也就是内存布局相同，
+		// 那么他们就可以相互转换，这里Transactions和txs都是[]*Transaction类型，所以可以转换
+		// 因为Transactions类型实现了DerivableList接口，所以将txs转换为Transactions类型
 		b.header.TxHash = DeriveSha(Transactions(txs), hasher)
+		// 创建一个类型为Transactions的，长度为txs的切片，已经初始化完毕，返回给b.transactions
 		b.transactions = make(Transactions, len(txs))
+		// 这里要注意，这里的复制，复制的都是*Transaction，也就是Transaction的指针，
+		// 所以，这其实是一个引用复制，b.transactions中的指针指向的依然是原始的在堆内存中的实例
+		// 这里可以思考一个问题，就是为什么对于区块中的内容，这个b.transactions，要做引用拷贝？
+		// 这里b.transactions和txs，他们只是复制了那些Transaction实例的指针，是共享数据的，
+		// 也就是说，区块的数据完全有可能被修改的，这是不符合区块不可变性的理念的，那为什么
+		// 以太坊还要这么设计呢？我觉得是基于安全性和性能的平衡考虑，安全性，也就是这个不可变性，
+		// 是可以通过之前计算并保存的交易树根哈希来保证的，而对于很多的交易，如果都深拷贝的话，
+		// 会消耗性能，所以，在已经保证了安全性的前提下，为了性能，所以决定对交易做引用拷贝
+		// 其实在这个文件的block类型的注释中，已经提到了，body体数据是不复制的，就是为了节省开销
 		copy(b.transactions, txs)
 	}
 
@@ -604,6 +618,7 @@ func CopyHeader(h *Header) *Header {
 		// 可以看到，make的返回值就是Type，不是*Type，cpy.Extra也是[]byte，不是指针
 		cpy.Extra = make([]byte, len(h.Extra))
 		// 这个copy方法可以实现深拷贝，两个实例的数据是相互独立的
+		// 这里要注意，不是所有的copy方法都是值拷贝，这里是值拷贝是因为复制的是byte，是基础类型
 		copy(cpy.Extra, h.Extra)
 	}
 	if h.WithdrawalsHash != nil {
