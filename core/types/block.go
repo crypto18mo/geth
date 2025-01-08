@@ -505,13 +505,28 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 	}
 	// 声明几个局部变量，这几个变量的类型会根据赋值来自动确定类型，是Go语言的类型推断功能
 	var (
-		b           = NewBlockWithHeader(header)
+		// 这个b就是新的区块实例，实例返回的时候，已经有了header
+		b = NewBlockWithHeader(header)
+		// 下面的这三个变量就是body的内容
 		txs         = body.Transactions
 		uncles      = body.Uncles
 		withdrawals = body.Withdrawals
 	)
 
+	// 开始处理得到的数据
+	// 这里思考一个问题，就是前面的NewBlockWithHeader方法已经将区块头传入到新的区块实例中了，
+	// 但是为什么下面还是需要对区块头进行更新呢？这是因为NewBlockWithHeader方法传入的只是
+	// 区块头的一些基础信息，比如区块高度，时间戳等，是不完整的，需要接下来根据body内容更新
 	if len(txs) == 0 {
+		// 当body中没有交易，也就是说当前区块中没有交易的时候，那么就直接把区块头中的交易哈希
+		// 设置为已经计算好的哈希值，就是无交易的Merkle树的根哈希值
+		// 因为TxHash是哈希类型，是32个字节定长的，所以是值类型，直接传递
+		// 这里拓展一下Go语言的变量和方法的作用域
+		// 可以看到，这个EmptyTxsHash并没有出现在当前的block.go文件中，而是出现在同一个包下的
+		// hashs.go文件中，但是在这里可以直接引用。这是因为在Go语言中，无关文件，只关注包名，
+		// 只要在同一个package下，那么这个包里面的所有变量和方法都是可以直接用的，连import都不需要
+		// 而如果变量或者方法的首字母是大写的话，那么就表示可以被包外使用，其他包import即可
+		// 用法就是包名.变量或者包名.方法。如果变量或者方法首字母是小写的，那么就只能在包内使用
 		b.header.TxHash = EmptyTxsHash
 	} else {
 		b.header.TxHash = DeriveSha(Transactions(txs), hasher)
