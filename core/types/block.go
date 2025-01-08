@@ -494,6 +494,7 @@ type extblock struct {
 // relevant portions of the header.
 // 创建一个新的区块对象，接收新区块所需要的数据，包括一个header，包含交易列表，叔父区块列表和提款列表的Body，
 // 收据列表和用于计算哈希的TrieHasher接口，返回一个区块对象
+// 关于这个TrieHasher接口，因为要对很多Trie计算哈希，所以需要这样一个类型去做这个事情
 func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher) *Block {
 	if body == nil {
 		body = &Body{}

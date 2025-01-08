@@ -66,20 +66,30 @@ type Receipt struct {
 	Logs []*Log `json:"logs"              gencodec:"required"`
 
 	// Implementation fields: These fields are added by geth when processing a transaction.
-	TxHash            common.Hash    `json:"transactionHash" gencodec:"required"`
-	ContractAddress   common.Address `json:"contractAddress"`
-	GasUsed           uint64         `json:"gasUsed" gencodec:"required"`
-	EffectiveGasPrice *big.Int       `json:"effectiveGasPrice"` // required, but tag omitted for backwards compatibility
-	BlobGasUsed       uint64         `json:"blobGasUsed,omitempty"`
-	BlobGasPrice      *big.Int       `json:"blobGasPrice,omitempty"`
+	// 交易哈希值
+	TxHash common.Hash `json:"transactionHash" gencodec:"required"`
+	// 如果交易是合约部署，那么这个地址就是被创建的合约地址
+	ContractAddress common.Address `json:"contractAddress"`
+	// 当前交易所消耗的实际Gas数量
+	GasUsed uint64 `json:"gasUsed" gencodec:"required"`
+	// 当前交易实际支付的Gas价格
+	EffectiveGasPrice *big.Int `json:"effectiveGasPrice"` // required, but tag omitted for backwards compatibility
+	// 消耗的BlobGas，BlobGas就是为了临时存储二层网络的交易数据所消耗的BlobGas
+	BlobGasUsed uint64 `json:"blobGasUsed,omitempty"`
+	// 此交易中BlobGas的实际价格
+	BlobGasPrice *big.Int `json:"blobGasPrice,omitempty"`
 
 	// Inclusion information: These fields provide information about the inclusion of the
 	// transaction corresponding to this receipt.
-	BlockHash        common.Hash `json:"blockHash,omitempty"`
-	BlockNumber      *big.Int    `json:"blockNumber,omitempty"`
-	TransactionIndex uint        `json:"transactionIndex"`
+	// 该交易所在的区块的哈希值
+	BlockHash common.Hash `json:"blockHash,omitempty"`
+	// 该交易所在的区块的高度
+	BlockNumber *big.Int `json:"blockNumber,omitempty"`
+	// 该交易在区块中的索引位置
+	TransactionIndex uint `json:"transactionIndex"`
 }
 
+// 和gencodec相关，在Receipt类型做序列化的时候，将一些变量的类型做转换，以便于网络传输
 type receiptMarshaling struct {
 	Type              hexutil.Uint64
 	PostState         hexutil.Bytes
