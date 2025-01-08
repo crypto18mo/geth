@@ -496,9 +496,13 @@ type extblock struct {
 // 收据列表和用于计算哈希的TrieHasher接口，返回一个区块对象
 // 关于这个TrieHasher接口，因为要对很多Trie计算哈希，所以需要这样一个类型去做这个事情
 func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher) *Block {
+
+	// 如果body是nil，那么就声明一个空的Body对象，这样可以避免之后访问body时空指针
 	if body == nil {
+		//
 		body = &Body{}
 	}
+	// 声明几个局部变量，这几个变量的类型会根据赋值来自动确定类型
 	var (
 		b           = NewBlockWithHeader(header)
 		txs         = body.Transactions
@@ -546,9 +550,29 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 }
 
 // CopyHeader creates a deep copy of a block header.
+// 对区块头的深拷贝，这样就不会修改原始数据了
 func CopyHeader(h *Header) *Header {
+	// h是一个Header的指针类型，此时加*，*h就是指这个指针所指的内容，也就是Header类型了
+	// 所以，此时声明的cpy，就是一个Header类型，cpy就是*h的浅拷贝，他们不指向同一块内存
+	// 作为浅拷贝，cpy是有自己独立的内存空间的，对于基础类型，是值复制，
+	// 而对于指针类型和引用类型，是引用复制，cpy和*h是两个独立变量，但他们共享指针和引用类型
+	// 比如说此时，当cpy:= *h之后，cpy.Difficulty和h.Difficulty是两个不同的指针，
+	// 但是他们都指向同一个big.Int实例，就好比Java中两个栈内存中的变量指向同一块堆内存中的对象
+	// 如果想指向新的对象，那么就要重新指，就好比下面的代码，cpy.Difficulty = new(big.Int)
+	// 此时cpy.Difficylty就指向了新的对象，其实这么分析一下，Go和Java还是很相似的
 	cpy := *h
+	// 这里的new是Go内置的函数，用来分配内存，此时，new(big.Int)代码就分配了一块内存用来存储
+	// 一个big.Int类型的值，然后返回其指针，注意，这是返回的是指针，现在cpy.Difficulty被赋值了这个指针
+	// 也就是说，cpy.Difficulty是一个指向新创建的big.Int的指针，也上就是new的工作流程
+	// new出来的，一定是指针，所以接收的那个变量，也一定是指针类型
+	// 这个比较类似Java中的BigInteger difficulty = new BigInteger("0")
+	// 这个if语句在判断条件之前有这个赋值操作，这是Go允许的，用分号分开就好
 	if cpy.Difficulty = new(big.Int); h.Difficulty != nil {
+		// 这个Set方法是*big.Int所拥有的，将鼠标悬浮在Difficylty上即可看到，就是一个设置值的操作
+		// 但是注意这里不能写成cpy.Difficulty = h.Difficulty，这就不是值传递了，
+		// 因为cpy.Difficulty和h.Difficulty是指针，也不能写成*cpy.Difficulty = *h.Difficulty
+		// 这样就变成h.Difficulty所指向的那个堆对象被赋值给cpy.Difficulty了
+		// 所以，先new一下，分配一块内存给cpy.Difficulty，再通过Set方法来传值，确保深拷贝
 		cpy.Difficulty.Set(h.Difficulty)
 	}
 	if cpy.Number = new(big.Int); h.Number != nil {
@@ -558,10 +582,23 @@ func CopyHeader(h *Header) *Header {
 		cpy.BaseFee = new(big.Int).Set(h.BaseFee)
 	}
 	if len(h.Extra) > 0 {
+		// 这个make就类似于new，用来创建slice,map和channel，直接返回初始化之后的值，而不是指针
+		// make之后，会直接根据长度来分配内存，然后把这个分配好的内存返回
+		// make之后，无论其中的元素是值类型，还是引用类型，返回的永远不是指针
+		// 可以看到，make的返回值就是Type，不是*Type，cpy.Extra也是[]byte，不是指针
 		cpy.Extra = make([]byte, len(h.Extra))
+		// 这个copy方法可以实现深拷贝，两个实例的数据是相互独立的
 		copy(cpy.Extra, h.Extra)
 	}
 	if h.WithdrawalsHash != nil {
+		// 这里需要注意，在Go语言中，确定好长度的数组是值类型，是值传递
+		// Hash作为一个固定32个字节的字节数组，是可以直接赋值的，不需要类似big.Int的Set()来深拷贝
+		// 这里需要注意一个问题，就是cpy.WithdrawalsHash是一个指针，想要让这个指针指向一个新的内存，
+		// 那就必须新声明一个，然后因为是值类型，所以可以直接值传递
+		// 如果没有cpy.WithdrawalsHash = new(common.Hash)这一行，那么此时cpy.WithdrawalsHash
+		// 指向的依然是h.WithdrawalsHash这个堆内存，那么在执行下一行的时候，就会把
+		// h.WithdrawalsHash这个堆内存中的值给修改掉，所以，一定要明白cpy.WithdrawalsHash
+		// 是一个指针，想要他指向一个新的内存的话，就必须重新声明一个，所以这个new方法不可少
 		cpy.WithdrawalsHash = new(common.Hash)
 		*cpy.WithdrawalsHash = *h.WithdrawalsHash
 	}
