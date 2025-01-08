@@ -499,10 +499,11 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 
 	// 如果body是nil，那么就声明一个空的Body对象，这样可以避免之后访问body时空指针
 	if body == nil {
-		//
+		// 类型{}这种写法是一种直接初始化结构体的写法，里面的所有字段都设置为默认值，引用类型为nil
+		// 而&类型{}就是这个实例的指针，在下面的代码中，body是一个Body类型的指针，所以是&Body{}
 		body = &Body{}
 	}
-	// 声明几个局部变量，这几个变量的类型会根据赋值来自动确定类型
+	// 声明几个局部变量，这几个变量的类型会根据赋值来自动确定类型，是Go语言的类型推断功能
 	var (
 		b           = NewBlockWithHeader(header)
 		txs         = body.Transactions
@@ -667,6 +668,7 @@ func (b *Block) Transaction(hash common.Hash) *Transaction {
 
 // Header returns the block header (as a copy).
 // 为了区块的不可变性，返回的是副本，而不是原始数据的引用
+// 这里就呼应了在Block结构中的注释，当访问header的时候，返回深拷贝
 func (b *Block) Header() *Header {
 	return CopyHeader(b.header)
 }
@@ -772,7 +774,14 @@ func CalcRequestsHash(requests [][]byte) common.Hash {
 // NewBlockWithHeader creates a block with the given header data. The
 // header data is copied, changes to header and to the field values
 // will not affect the block.
+// 新建一个区块实例，这个区块的区块头是从传入的地址中深拷贝过来的
 func NewBlockWithHeader(header *Header) *Block {
+	// 这里&Block{}这种写法就是在堆内存中声明出一个Block对象，然后再把这个对象的地址，
+	// 也就是指针，return回去，所以返回类型就是*Block
+	// 在这个Block对象中，除了header之外，都是默认值，而这个header是个指针，
+	// 他指向的是CopyHeader(header)方法中生成出来的一个header，而这个header是通过
+	// 浅拷贝传入的header生成的，不过由于引用类型都深拷贝了，所以都是独立数据
+	// 通过以上的方法，达到了生成一个独立的区块，并且区块头也是深拷贝形参header的目的
 	return &Block{header: CopyHeader(header)}
 }
 
