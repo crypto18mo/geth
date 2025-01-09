@@ -548,6 +548,8 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 		copy(b.transactions, txs)
 	}
 
+	// 计算收据树的根哈希
+	// 根据收据计算出区块的布隆过滤器
 	if len(receipts) == 0 {
 		b.header.ReceiptHash = EmptyReceiptsHash
 	} else {
@@ -555,6 +557,7 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 		b.header.Bloom = CreateBloom(receipts)
 	}
 
+	// 计算叔父区块，现在叔父区块不用了，这部分略过
 	if len(uncles) == 0 {
 		b.header.UncleHash = EmptyUncleHash
 	} else {
@@ -565,14 +568,22 @@ func NewBlock(header *Header, body *Body, receipts []*Receipt, hasher TrieHasher
 		}
 	}
 
+	// 处理提款列表
 	if withdrawals == nil {
+		// 如果是空的，那么就把header中的提款哈希标记为空
 		b.header.WithdrawalsHash = nil
 	} else if len(withdrawals) == 0 {
+		// 如果是空切片，那么就直接指向定义好的EmptyWithdrawalsHash地址
 		b.header.WithdrawalsHash = &EmptyWithdrawalsHash
+		// 生成一个初始化过的提款列表实例
 		b.withdrawals = Withdrawals{}
 	} else {
+		// 计算出提款列表的哈希值
 		hash := DeriveSha(Withdrawals(withdrawals), hasher)
 		b.header.WithdrawalsHash = &hash
+		// 将提款列表浅拷贝到区块的提款列表中
+		// 可以注意到，在复制transactions的时候，用的是copy()，而这里使用的是slices.Clone
+		// 这个Clone方法是新版本出来的，更推荐使用，更简洁，分配内存和复制一行代码就可以了
 		b.withdrawals = slices.Clone(withdrawals)
 	}
 
