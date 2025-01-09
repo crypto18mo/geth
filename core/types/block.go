@@ -37,6 +37,18 @@ import (
 // A BlockNonce is a 64-bit hash which proves (combined with the
 // mix-hash) that a sufficient amount of computation has been carried
 // out on a block.
+// 以太坊PoW时代的类型，现在不用了
+// 但是这里可以拓展一下，讨论一下Go语言的结构体类型，类型别名和变量
+// 就用这个举例，分析一下下边三者的区别:
+// type BlockNonce struct{}, type BlockNonce [8]byte，var BlockNonce [8]byte
+// 第一个是一个结构体类型，底层结构是结构体，可以用来定义复杂的数据结构和方法
+// 第二个是类型别名，也是一个新类型，底层结构是[8]type，可以定义自己的方法
+// 第三个是声明变量，不能定义自己的方法，仅作为存储
+// 在使用上，当需要定义比较复杂的结构的时候，就要用到第一种，就是Java的类
+// 第二种更多的是在语义上，要在基础类型上建立新的方法，用第二种，就比如说，
+// 我不仅要创建一个[8]byte类型的BlockNonce，我还要为这个类型添加一些方法，
+// 这样，不仅看到这个类型的名字的时候，知道是做什么的，增加代码可读性，
+// 还可以通过为这个类型添加方法，去拓展这个类型的用法
 type BlockNonce [8]byte
 
 // EncodeNonce converts the given integer to a block nonce.
@@ -664,18 +676,29 @@ func CopyHeader(h *Header) *Header {
 }
 
 // DecodeRLP decodes a block from RLP.
+// 从RLP编码中得到区块信息，填充到传入的区块实例中
 func (b *Block) DecodeRLP(s *rlp.Stream) error {
+	// 先声明一个用于传输的临时区块类型，里面可以包含区块的核心内容
 	var eb extblock
+	// 获取rlp数据的大小，这个大小包括数据本身和RLP的长度前缀
 	_, size, _ := s.Kind()
+	// 解码rlp数据到临时区块实例eb中
 	if err := s.Decode(&eb); err != nil {
 		return err
 	}
+	// 将临时区块中的内容赋值到传入的正式区块实例中
+	// 这里可以发现，他们其实不是深拷贝，这是因为这个eb是局部变量，只在这个方法中使用，
+	// 方法完成之后就不用了，那么此时，这个b被赋值之后，这些指针只有传入的区块持有，
+	// 那么就相当于完成了对于区块不可变性的实现，因为这个临时区块实例没有了
 	b.header, b.uncles, b.transactions, b.withdrawals = eb.Header, eb.Uncles, eb.Txs, eb.Withdrawals
+	// 这里思考一个问题，就是为什么b.size不直接存储size，而是rlp.ListSize(size)？
+	// 这是因为rlp.ListSize(size)是去除了RLP长度前缀之后真实数据大小，这是区块链认为的区块大小
 	b.size.Store(rlp.ListSize(size))
 	return nil
 }
 
 // EncodeRLP serializes a block as RLP.
+// 将区块序列化为RLP格式
 func (b *Block) EncodeRLP(w io.Writer) error {
 	return rlp.Encode(w, &extblock{
 		Header:      b.header,
