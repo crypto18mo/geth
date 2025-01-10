@@ -350,15 +350,45 @@ func (h *Header) Hash() common.Hash {
 	return rlpHash(h)
 }
 
+// 计算Header结构体占用内存的大小
+// reflect.TypeOf(Header{})是Go语言的反射机制，在这里就是获取Header实例的类型信息
+// Size()表示的是这个类型在内存中的大小
+// 这里思考一个问题，就是在Header这个结构中，有一个变量叫Extra，它的类型是[]byte
+// 那这是一个变长数组，那这个Size()要如何计算呢？
+// 这个size方法其实只计算结构体本身的内存大小，而对于切片或者变长数组所占用的全部内存，是不计算的
+// 在[]byte中，只存储了指针，长度和容量三个信息，是固定的大小，24个字节，相当于存储了一个仓库描述信息
+// 而这些描述信息，是size方法所计算的。size方法只计算静态的数据，只计算在结构体编译的时候的内存布局
+// 而这个Extra的底层数据，是在运行的时候才能确定的，是不计算在内的。而且，底层数据是存储在堆内存中，
+// 这部分不计算在内。我的理解是，可以把结构体理解成一个框架，这个框架可能在生成实例的时候，根据填充的数据
+// 的不同，最终的大小也不一样。但是，这个框架的大小是固定的，而且，在框架中，凡是栈内存的，都固定好了大小，
+// 而对于引用类型，都是存储在堆内存中，而我们只存储引用类型在栈内存中的简介信息。
+// 所以，只需要计算在栈内存的大小，即可计算出一个类型的框架的大小，
+// 可以把这个size方法理解成计算的是一个类型的框架的大小
+// 对于common.StorageSize，又是一个类型别名，type StorageSize float64，底层是float64
+// 这里就是将size方法返回来的值转成StorageSize类型，然后赋值给headerSize
+// 再拓展一下，headerSize是一个全局变量，在编译阶段，main方法执行前就确定好了，供其他方法使用
 var headerSize = common.StorageSize(reflect.TypeOf(Header{}).Size())
 
 // Size returns the approximate memory used by all internal contents. It is used
 // to approximate and limit the memory consumption of various caches.
+// 估算Header实例实际占用的内存
 func (h *Header) Size() common.StorageSize {
 	var baseFeeBits int
+	// 因为BaseFee是后加的变量，所以这里先检查一下区块中是否有这个变量
 	if h.BaseFee != nil {
 		baseFeeBits = h.BaseFee.BitLen()
 	}
+	// 这里思考一个问题，就是Difficulty，Number和BaseFee这三项，本来他们就是在header中的变量，为什么还要单独在这里计算？
+	// 这是因为，他们都是指针类型，所以headerSize在计算的时候，只关注框架，也就是只计算了他们指针所占的内存，
+	// 而这里要计算区块实际占用的内存，是包括他们指向的堆内存的，所以，这里是把这三个变量所指的数据所占的内存也计算在内
+	// 这三者返回的值都是位，所以除以8，得到字节数，然后和Extra，也就是字节数组的长度相加，转成StorageSize，
+	// 再与之前计算好的headerSize，得到最终的区块所占的内存大小
+	// 所以，通俗点说，指针就是门牌号，切片就是仓库简介，而只有基础类型，直接存在栈空间，不需要门牌号和仓库简介
+	// 这里再思考一个问题，就是在header结构中，WithdrawalsHash的类型是*common.Hash，BlobGasUsed的类型是*uint64，
+	// 他们也都是指针类型，但是为什么在这里他们指向的数据的长度就没有被计算呢？
+	// 这是因为他们指向的底层结构决定的，WithdrawalsHash和BlobGasUsed他们分别指向common.Hash和uint64，是固定长度的，
+	// 不计算影响不大，但是big.Int的底层结构中，存在一个切片[]Word，使得big.Int的长度可大可小的，有可能会很大，所以需要计算，
+	// 这也是为什么，注释里面写这是对于内存使用的大致估计
 	return headerSize + common.StorageSize(len(h.Extra)+(h.Difficulty.BitLen()+h.Number.BitLen()+baseFeeBits)/8)
 }
 
