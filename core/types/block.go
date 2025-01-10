@@ -299,10 +299,12 @@ type Header struct {
 	// 这个数据包需要在共识层临时存储一段时间，所以需要收取一些费用，也就是blobGas的由来
 	// 因为传输数据和存储所消耗的成本要比EVM执行交易少一些，所以Gas的定价不同，所以blobGas和主网的Gas定价是不同的
 	// 通过etherscan可以发现，那些二层网络，比如Base等二层网络，他们在提交数据包之后，都会显示这个blob info
+	// 这个值是通过EVM将区块中的交易都执行一遍之后计算得出的
 	BlobGasUsed *uint64 `json:"blobGasUsed" rlp:"optional"`
 
 	// ExcessBlobGas was added by EIP-4844 and is ignored in legacy headers.
 	// 这个值表示实际使用的BlobGas超过设定值的部分，根据这个值来反应Blob的使用情况，进而调整BlobGas的价格，和BaseFee类似
+	// 这个值是通过EVM将区块中的交易都执行一遍之后计算得出的
 	ExcessBlobGas *uint64 `json:"excessBlobGas" rlp:"optional"`
 
 	// ParentBeaconRoot was added by EIP-4788 and is ignored in legacy headers.
@@ -851,11 +853,32 @@ func (b *Block) ExecutionWitness() *ExecutionWitness { return b.witness }
 
 // Size returns the true RLP encoded storage size of the block, either by encoding
 // and returning it, or returning a previously cached value.
+// 返回区块在RLP编码之后的大小
 func (b *Block) Size() uint64 {
 	if size := b.size.Load(); size > 0 {
 		return size
 	}
+	// 计数器，用于统计字节数
 	c := writeCounter(0)
+	// 这里注意，是&c，而不是c，这是因为在下面的代码中，是*writeCounter实现的Write方法，
+	// 所以要用&c。在Go语言中，如果用值类型实现接口，可以用值或者指针赋值给接口，
+	// 但是如果是用指针类型实现接口，就是这种，则必须只能用指针赋值给接口
+	// 这里思考一个问题，就是什么对于值类型实现接口，就可以用值或者指针赋值给接口，
+	// 但是用指针实现接口，就必须只能用指针赋值给接口？
+	// 这是因为值类型不涉及到对原数据的修改，所以传值和传指针都行，对原数据是安全的
+	// 但是如果是指针类型的实现接口，那么就涉及到对原数据的修改，那么此时就必须明确
+	// 传的是指针，否则会让开发者误以为不会对原数据修改，这是一种安全措施
+	// 另外一点，就是值类型如果自动变为指针类型，那么会为这个指针额外分配内存，
+	// 造成额外的内存开销。原理是这样的，在为接口赋值的时候，如果输入的是值类型，
+	// 而接收的是指针类型，就像writeCounter这种情况，那么，就需要为实例的指针，
+	// 也就是&writeCounter找一个地方存起来，因为实现的方法中的参数是
+	// *writeCounter是一个指针类型，那存在哪里呢？如果存在栈内存上，是不行的，
+	// 因为栈内存在接口赋值之后，函数返回时，栈内存就被销毁了，所以这个指针不能存在栈上，
+	// 销毁之后的状态叫做悬挂指针(Dangling Pointer)。所以，只能存在堆上，那么Go语言
+	// 就会做一个叫做逃逸分析的时候，来决定把这个指针类型存在堆上，还是栈上。分析方法是
+	// 如果这个变量除了在声明的那个方法里使用，还要返回给其他方法使用，就需要声明在堆上，
+	// 否则就声明在栈上，这就叫逃逸分析。而分配到堆上，就会增加内存的消耗，所以，这就是
+	// 为什么用指针实现的接口，必须只能用指针赋值给接口的原因
 	rlp.Encode(&c, b)
 	b.size.Store(uint64(c))
 	return uint64(c)
@@ -869,11 +892,15 @@ func (b *Block) SanityCheck() error {
 
 type writeCounter uint64
 
+// 这里实现的其实并不是写的动作，写入的其实是字节的长度
+// 而且，是用writeCounter的指针实现的Write这个方法，之所以用指针类型，是为了累加，
+// 如果不传指针的话，每次都是值传递，就累加不到同一个内存地址的那个变量上了
 func (c *writeCounter) Write(b []byte) (int, error) {
 	*c += writeCounter(len(b))
 	return len(b), nil
 }
 
+// 计算叔父区块的，现在不用了
 func CalcUncleHash(uncles []*Header) common.Hash {
 	if len(uncles) == 0 {
 		return EmptyUncleHash
