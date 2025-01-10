@@ -817,6 +817,17 @@ func (b *Block) BaseFee() *big.Int {
 func (b *Block) BeaconRoot() *common.Hash   { return b.header.ParentBeaconRoot }
 func (b *Block) RequestsHash() *common.Hash { return b.header.RequestsHash }
 
+// 这里可以看到，上面的两个方法直接返回区块头的指针，但是下面的两个方法，却深拷贝了，
+// 我觉得区别处理的原因还是为了性能，下面的ExcessBlobGas和BlobGasUsed返回的类型是
+// *uint64，而这个类型占内存比较小，所以就深拷贝了
+// 还有另一个原因，就是凡是返回哈希值的，都是为了做数据验证的，他们默认就是只读的，
+// 但是excessBlobGas或者blobGasUsed是有可能在逻辑中被开发者拿来修改的，但是如果修改不好，
+// 再加上多线程冲突可能导致的计算错误，可能会使得逻辑出错，所以要深拷贝
+// 这里还要明白一点，在代码层面，对于代码故意的篡改是不防护的，因为共识机制使得即使在
+// 本地节点对再做修改，其他节点也不会接收修改后的区块，在代码的防护设计上都是为了误操作，
+// 所以就需要在性能和安全性上进行平衡。
+// 总结下来，就是对于哈希值这种逻辑上只读的字段，就性能优先，返回指针，
+// 而对于有可能需要参与业务逻辑而被修改的，就安全优先，深拷贝
 func (b *Block) ExcessBlobGas() *uint64 {
 	var excessBlobGas *uint64
 	if b.header.ExcessBlobGas != nil {
