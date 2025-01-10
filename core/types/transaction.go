@@ -568,7 +568,10 @@ func (tx *Transaction) Time() time.Time {
 }
 
 // Hash returns the transaction hash.
+// 返回交易的哈希值
 func (tx *Transaction) Hash() common.Hash {
+	// 对于tx.hash，tx是一个指针类型，但是却可以访问hash，这在Go语言中是允许的
+	// Go语言会自动的将值类型和指针类型相互转换，叫做自动取地址和自动解引用
 	if hash := tx.hash.Load(); hash != nil {
 		return *hash
 	}

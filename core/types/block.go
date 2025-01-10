@@ -777,6 +777,7 @@ func (b *Block) Header() *Header {
 }
 
 // Header value accessors. These do copy!
+// 访问区块头中的数据，都是深拷贝
 
 func (b *Block) Number() *big.Int     { return new(big.Int).Set(b.header.Number) }
 func (b *Block) GasLimit() uint64     { return b.header.GasLimit }
@@ -802,6 +803,16 @@ func (b *Block) BaseFee() *big.Int {
 	}
 	return new(big.Int).Set(b.header.BaseFee)
 }
+
+// 下面的两个方法，会返回区块头中变量的地址，
+// 这里思考两个问题：
+// 第一个问题是为什么可以直接返回区块头变量的地址，这暴露了区块头数据
+// 第二个问题是为什么在区块头结构中，有的哈希值类型的变量，返回的是common.Hash，
+// 而有的却是*common.Hash，也就是哈希类型的指针
+// 对于第一个问题，就是为了性能考虑，而且安全性有共识机制来保证，且默认指针不被乱用
+// 对于第二个问题，凡是用到*common.Hash的，都是以太坊后续升级新添加的，
+// 是允许这个字段不存在的，所以用指针类型，因为如果这个值不存在的话，会返回nil，
+// 就知道这个字段不存在，并且指针传递更节省资源
 
 func (b *Block) BeaconRoot() *common.Hash   { return b.header.ParentBeaconRoot }
 func (b *Block) RequestsHash() *common.Hash { return b.header.RequestsHash }
