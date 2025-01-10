@@ -17,6 +17,7 @@
 // Package types contains data types related to Ethereum consensus.
 package types
 
+// 对于import，如果是Go的标准库，就是在Go/src路径下的，那么就全局可用，直接引用即可
 import (
 	"crypto/sha256"
 	"encoding/binary"
@@ -396,6 +397,9 @@ func (h *Header) Size() common.StorageSize {
 // any 'sane' production values should hold, and can mainly be used to prevent
 // that the unbounded fields are stuffed with junk data to add processing
 // overhead
+// 对区块做一些基本型的检查，包括区块高度需要是合理数字，挖矿难度不能过大，
+// Extra信息不能超过100kB，BaseFee不能超过256位
+// 节点通过这些检查来为接收到的区块做一个基本的判断，判断他们是否为一个合理的区块
 func (h *Header) SanityCheck() error {
 	if h.Number != nil && !h.Number.IsUint64() {
 		return fmt.Errorf("too large block number: bitlen %d", h.Number.BitLen())
@@ -418,6 +422,7 @@ func (h *Header) SanityCheck() error {
 
 // EmptyBody returns true if there is no additional 'body' to complete the header
 // that is: no transactions, no uncles and no withdrawals.
+// 判断区块头是否是没有被body体数据更新过，需要同时满足没有交易，没有叔父区块，没有提款列表
 func (h *Header) EmptyBody() bool {
 	var (
 		emptyWithdrawals = h.WithdrawalsHash == nil || *h.WithdrawalsHash == EmptyWithdrawalsHash
@@ -426,6 +431,7 @@ func (h *Header) EmptyBody() bool {
 }
 
 // EmptyReceipts returns true if there are no receipts for this header/block.
+// 判断区块头是否没有收据树根哈希
 func (h *Header) EmptyReceipts() bool {
 	return h.ReceiptHash == EmptyReceiptsHash
 }
@@ -740,6 +746,8 @@ func (b *Block) EncodeRLP(w io.Writer) error {
 
 // Body returns the non-header content of the block.
 // Note the returned data is not an independent copy.
+// 返回一个区块的体数据，这里不是一个深拷贝，原因之前也讨论过，
+// 在区块头保证了安全性的前提下，为了性能，使用浅拷贝
 func (b *Block) Body() *Body {
 	return &Body{b.transactions, b.uncles, b.withdrawals}
 }
@@ -752,6 +760,7 @@ func (b *Block) Transactions() Transactions { return b.transactions }
 func (b *Block) Withdrawals() Withdrawals   { return b.withdrawals }
 
 func (b *Block) Transaction(hash common.Hash) *Transaction {
+	// Go语言中循环数组的方法，前面返回的是index，后面是值
 	for _, transaction := range b.transactions {
 		if transaction.Hash() == hash {
 			return transaction
