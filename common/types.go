@@ -57,6 +57,9 @@ type Hash [HashLength]byte
 
 // BytesToHash sets b to hash.
 // If b is larger than len(h), b will be cropped from the left.
+// 将字节数组转为哈希值，如果b的长度超过了32位，那么就从左边截断，只保留右边的
+// 其实观察SetBytes的实现，并没有什么计算过程，就是复制过程，
+// 然后处理一下数组长度，不足32位的，左侧补齐，超过32位的，左侧截断
 func BytesToHash(b []byte) Hash {
 	var h Hash
 	h.SetBytes(b)
