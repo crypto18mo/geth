@@ -299,12 +299,10 @@ type Header struct {
 	// 这个数据包需要在共识层临时存储一段时间，所以需要收取一些费用，也就是blobGas的由来
 	// 因为传输数据和存储所消耗的成本要比EVM执行交易少一些，所以Gas的定价不同，所以blobGas和主网的Gas定价是不同的
 	// 通过etherscan可以发现，那些二层网络，比如Base等二层网络，他们在提交数据包之后，都会显示这个blob info
-	// 这个值是通过EVM将区块中的交易都执行一遍之后计算得出的
 	BlobGasUsed *uint64 `json:"blobGasUsed" rlp:"optional"`
 
 	// ExcessBlobGas was added by EIP-4844 and is ignored in legacy headers.
 	// 这个值表示实际使用的BlobGas超过设定值的部分，根据这个值来反应Blob的使用情况，进而调整BlobGas的价格，和BaseFee类似
-	// 这个值是通过EVM将区块中的交易都执行一遍之后计算得出的
 	ExcessBlobGas *uint64 `json:"excessBlobGas" rlp:"optional"`
 
 	// ParentBeaconRoot was added by EIP-4788 and is ignored in legacy headers.
