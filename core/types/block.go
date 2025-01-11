@@ -886,6 +886,7 @@ func (b *Block) Size() uint64 {
 
 // SanityCheck can be used to prevent that unbounded fields are
 // stuffed with junk data to add processing overhead
+// 对区块做基础性检查，其实就是对区块头做检查
 func (b *Block) SanityCheck() error {
 	return b.header.SanityCheck()
 }
@@ -909,16 +910,33 @@ func CalcUncleHash(uncles []*Header) common.Hash {
 }
 
 // CalcRequestsHash creates the block requestsHash value for a list of requests.
+// 计算请求数据的哈希值
+// TODO 但是这里没有更新到区块头RequestsHash字段上
 func CalcRequestsHash(requests [][]byte) common.Hash {
 	h1, h2 := sha256.New(), sha256.New()
 	var buf common.Hash
 	for _, item := range requests {
 		if len(item) > 1 { // skip items with only requestType and no data.
 			h1.Reset()
+			// 这个Write方法就是不断的接收数据，并且更新内部的哈希状态
+			// 这里就是把每个request求一个哈希值
 			h1.Write(item)
+			// Sum方法是返回最终的哈希值
+			// 将求到的哈希值传入h2中，更新h2的哈希值状态
+			// 这里h1.Sum(buf[:0])的意思是将h1的结果连存入，再返回，存入的地方是
+			// buf[:0]，这个buf[:0]的意思是从buf的第0个位置开始存，长度是buf的长度，
+			// 因为buf正好是Hash类型，所以存Hash，长度正好。然后同时，h1再把这个结果
+			// 返回，这时候返回的值被h2.Write方法接住了。这里之所以要复用buf，就是因为
+			// Sum方法需要返回这个值，如果不复用，那每次都声明内存去存储结果，消耗资源
+			// 这个buf[:0]，可以理解成不会新建一个数组，但是在原数组的基础上，从第0个
+			// 位置创建一个切片，长度为0，但是容量是32个字节，这里必须要从新定位第0个
+			// 位置，否则Sum方法会在buf后面追加哈希值，这里的复用，其实就是把之前的值
+			// 覆盖不用了，因为已经返回给h2了，已经被记录了
 			h2.Write(h1.Sum(buf[:0]))
 		}
 	}
+	// for循环之后，requests的哈希值都更新到了h2上，此时用Sum返回给buf，
+	// 之前一直做缓存的buf，此时存的是真正的RequestsHash值
 	h2.Sum(buf[:0])
 	return buf
 }
