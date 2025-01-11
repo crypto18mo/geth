@@ -957,6 +957,8 @@ func NewBlockWithHeader(header *Header) *Block {
 
 // WithSeal returns a new block with the data from b but the header replaced with
 // the sealed one.
+// 返回一个新区块，将区块头更新为传入的，sealed表示已经计算好的
+// 有时候先建立区块，然后验证区块头，验证通过之后，将区块头更新到区块中，完成区块的组装
 func (b *Block) WithSeal(header *Header) *Block {
 	return &Block{
 		header:       CopyHeader(header),
@@ -969,13 +971,15 @@ func (b *Block) WithSeal(header *Header) *Block {
 
 // WithBody returns a new block with the original header and a deep copy of the
 // provided body.
+// 返回一个新区块，复用区块头，但是使用新的体数据
 func (b *Block) WithBody(body Body) *Block {
 	block := &Block{
 		header:       b.header,
 		transactions: slices.Clone(body.Transactions),
 		uncles:       make([]*Header, len(body.Uncles)),
 		withdrawals:  slices.Clone(body.Withdrawals),
-		witness:      b.witness,
+		// witness是见证数据，通常只读，为了性能，直接引用
+		witness: b.witness,
 	}
 	for i := range body.Uncles {
 		block.uncles[i] = CopyHeader(body.Uncles[i])
@@ -983,6 +987,7 @@ func (b *Block) WithBody(body Body) *Block {
 	return block
 }
 
+// 返回一个新区块，使用替换过的执行见证，其余都是复用之前的区块
 func (b *Block) WithWitness(witness *ExecutionWitness) *Block {
 	return &Block{
 		header:       b.header,
@@ -995,6 +1000,7 @@ func (b *Block) WithWitness(witness *ExecutionWitness) *Block {
 
 // Hash returns the keccak256 hash of b's header.
 // The hash is computed on the first call and cached thereafter.
+// 返回区块头的哈希值
 func (b *Block) Hash() common.Hash {
 	if hash := b.hash.Load(); hash != nil {
 		return *hash
@@ -1008,8 +1014,13 @@ type Blocks []*Block
 
 // HeaderParentHashFromRLP returns the parentHash of an RLP-encoded
 // header. If 'header' is invalid, the zero hash is returned.
+// 从RLP编码的header实例中提取并且返回父区块哈希值
 func HeaderParentHashFromRLP(header []byte) common.Hash {
 	// parentHash is the first list element.
+	// 将数据split之后，第一个数据是列表
+	// 然后列表中，第一个数据就是父区块哈希值
+	// 这里可以看到header的结构，第一个就是ParentHash，
+	// 序列化是有顺序的，所以反序列化的时候，第一个也是ParentHash
 	listContent, _, err := rlp.SplitList(header)
 	if err != nil {
 		return common.Hash{}
@@ -1021,5 +1032,6 @@ func HeaderParentHashFromRLP(header []byte) common.Hash {
 	if len(parentHash) != 32 {
 		return common.Hash{}
 	}
+	// 将字节数组转为Hash类型
 	return common.BytesToHash(parentHash)
 }
