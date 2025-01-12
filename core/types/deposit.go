@@ -20,6 +20,11 @@ import (
 	"fmt"
 )
 
+// 这是以太坊在ETH1.0转向ETH2.0的时候，用户想要质押的话，会向存款合约发送质押交易
+// 然后存款合约出发DepositEvent，被信标链监听到之后，再同步验证者的状态
+// 这里的DepositLogToRequest方法就是做这个事情的
+// 但是在The Merge之后，质押操作直接通过共识层，比如Prysm来操作了，不需要发送质押交易了
+
 const (
 	depositRequestSize = 192
 )
