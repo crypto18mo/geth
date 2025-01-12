@@ -28,16 +28,39 @@ import (
 
 // StateAccount is the Ethereum consensus representation of accounts.
 // These objects are stored in the main account trie.
+// 这个结构是以太坊的账户真正存储在状态树中的内容，而Account类型只是为了创世区块的预设账户
+// 创世区块的Account类型会转换为StateAccount，然后存储到状态树上，作为共识，这里只保存了
+// storage的根哈希值和代码的哈希值
 type StateAccount struct {
-	Nonce    uint64
-	Balance  *uint256.Int
-	Root     common.Hash // merkle root of the storage trie
+	Nonce   uint64
+	Balance *uint256.Int
+	Root    common.Hash // merkle root of the storage trie
+	// 这里思考一个问题，就是既然是代码的哈希值，那为什么不用common.Hash，而是要用[]byte？
+	// 而上面的storage的Root也是哈希值，而是要用common.Hash？
+	// 这是出于节省空间和格式一致的考虑，如果是EOA账户，那么[]byte就是nil，但如果是Hash类型，
+	// 即使EOA账户没有code，这个CodeHash也要强制占用32个字节，所以使用Hash类型浪费了资源
+	// 但是上面的Root却使用了Hash类型，这是为了数据一致性的考虑，在以太坊中，所有的Merkle树的
+	// 哈希值都用Hash类型，为了保持数据格式一致，所以Root也使用了Hash类型，因为CodeHash没有
+	// 格式统一的限制，所以使用了[]byte。
+	// 这里拓展一下，对于固定的数组，如果长度比较小的，那么就分配到栈内存上，比如[32]byte，
+	// 这样访问速度快，但如果数组长度很大，或者被传递到其他函数的时候，会逃逸到堆内存上
+	// 可以看出来，栈内存是很宝贵的，不希望被占用太大，而且也希望运行完局部方法就立刻清空
+	// 这里再拓展一下，关于一个变量是否会从栈内存逃逸到堆内存，也就是逃逸分析，这个问题的核心
+	// 就是声明在局部的这个变量的指针有没有在这个方法执行结束之后又跑了这个局部方法之外了，
+	// 如果跑到局部方法之外了，那么这个方法由于是声明在局部，比如基础类型，就会声明在栈内存上，
+	// 那方法执行完之后，栈内存的数据被销毁，就会引起悬垂指针，所以此时，就要逃逸到堆内存上，
+	// 抓住这个本质，就可以判断好是否需要从栈内存逃逸到堆内存
 	CodeHash []byte
 }
 
 // NewEmptyStateAccount constructs an empty state account.
+// 声明一个全新的空账户
+// 当转账给一个全新的账户，或者创建了合约账户，或者在创世区块预设空账户，
+// 这些账户在状态树中是没有的，此时就可以创建空账户
 func NewEmptyStateAccount() *StateAccount {
 	return &StateAccount{
+		// 凡是new出来的，返回的都是指针，因为基础值类型是不需要new的，而new出来的实例
+		// 就是为了修改的，所以返回这个实例的指针
 		Balance:  new(uint256.Int),
 		Root:     EmptyRootHash,
 		CodeHash: EmptyCodeHash.Bytes(),
@@ -45,6 +68,7 @@ func NewEmptyStateAccount() *StateAccount {
 }
 
 // Copy returns a deep-copied state account object.
+// 对一个账户进行深拷贝
 func (acct *StateAccount) Copy() *StateAccount {
 	var balance *uint256.Int
 	if acct.Balance != nil {
@@ -61,6 +85,7 @@ func (acct *StateAccount) Copy() *StateAccount {
 // SlimAccount is a modified version of an Account, where the root is replaced
 // with a byte slice. This format can be used to represent full-consensus format
 // or slim format which replaces the empty root and code hash as nil byte slice.
+// 这是Account的精简版本，Root的类型从固定32个字节的Hash类型变成了动态的[]byte，省空间
 type SlimAccount struct {
 	Nonce    uint64
 	Balance  *uint256.Int

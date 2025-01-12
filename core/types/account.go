@@ -115,6 +115,8 @@ func (ga *GenesisAlloc) UnmarshalJSON(data []byte) error {
 		// 这个ga就构成了这个链在一开始的时候的帐号状态
 		// 从状态树的角度上来说，这是直接赋值的，算是初始化，创世区块的
 		// 状态树的根哈希也是在这个基础上计算出来的
+		// 这里更新一下，Account类型需要转换成StateAccount类型之后，
+		// 再存储到状态树中
 		(*ga)[common.Address(addr)] = a
 	}
 	return nil
