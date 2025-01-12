@@ -33,11 +33,23 @@ import (
 // Account represents an Ethereum account and its attached data.
 // This type is used to specify accounts in the genesis block state, and
 // is also useful for JSON encoding/decoding of accounts.
+// 以太坊的账户类型，其实很简单，就是EOA账户有一个余额和防止重放攻击的Nonce，合约账户多一个代码和存储
 type Account struct {
-	Code    []byte                      `json:"code,omitempty"`
+	// 合约账户中智能合约的字节码。json标签中的omitempty表示如果该值为零，则生成的JSON忽略此字段
+	// 如果没有这个字段，那么即使为零值，JSON也会生成这个字段。这个零值就是变量默认值，初始化值
+	Code []byte `json:"code,omitempty"`
+	// Storage是智能合约中那个storage，可以简单理解成一个超级数组，然后slot对应值
+	// map[common.Hash]common.Hash是Go语言中的map，中括号里面是key的类型，右边是值类型
+	// 其实本质上，storage是由MPT实现的，Merkle Patricia Trie，这个结构支持快速的插入，查询，
+	// 并且当节点的值发生变化的时候，根哈希也一定变化，下面这个视频完整的描述了MPT是如何被设计出来的：
+	// https://www.bilibili.com/video/BV1Vt411X7JF/?p=16&share_source=copy_web&vd_source=df3799c6f2b9ee0208ee286c291041ee
 	Storage map[common.Hash]common.Hash `json:"storage,omitempty"`
-	Balance *big.Int                    `json:"balance" gencodec:"required"`
-	Nonce   uint64                      `json:"nonce,omitempty"`
+	// 账户余额，单位是Wei，数字太大，所以用*big.Int
+	Balance *big.Int `json:"balance" gencodec:"required"`
+	// 对于EOA来说，是交易次数，防止重放攻击，对于合约账户，是合约的创建次数
+	// 合约账户创建合约之后需要增加Nonce，主要是为了防止使用CREATE的时候，生成的合约地址相同，
+	// 因为使用CREATE的时候，合约地址就是依赖于发送者地址和nonce来计算的
+	Nonce uint64 `json:"nonce,omitempty"`
 
 	// used in tests
 	PrivateKey []byte `json:"secretKey,omitempty"`
