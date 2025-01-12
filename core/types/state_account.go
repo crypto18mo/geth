@@ -94,17 +94,25 @@ type SlimAccount struct {
 }
 
 // SlimAccountRLP encodes the state account in 'slim RLP' format.
+// 将StateAccount转换成精简版本，然后RLP编码，这么做便于存储和传输
 func SlimAccountRLP(account StateAccount) []byte {
 	slim := SlimAccount{
 		Nonce:   account.Nonce,
 		Balance: account.Balance,
 	}
+	// 如果存在storage，那么就变成字节数组，复制过来
+	// 如果没有storage，那么就是nil，节省空间
 	if account.Root != EmptyRootHash {
+		// 这里account.Root[:]的写法是将一个固定长度的数组转换成一个[]bytes
+		// 这里拓展一下Go语言的切片，切片其实是基于数组的一种更灵活的数据结构
+		// 包括长度和容量，容量就是切片底层的数组的长度，而长度就是当前切片中
+		// 数据的长度，切片在超过容量的时候是可以扩容的，所以可以做到动态长度
 		slim.Root = account.Root[:]
 	}
 	if !bytes.Equal(account.CodeHash, EmptyCodeHash[:]) {
 		slim.CodeHash = account.CodeHash
 	}
+	// 进行RLP编码
 	data, err := rlp.EncodeToBytes(slim)
 	if err != nil {
 		panic(err)
