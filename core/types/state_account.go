@@ -122,6 +122,8 @@ func SlimAccountRLP(account StateAccount) []byte {
 
 // FullAccount decodes the data on the 'slim RLP' format and returns
 // the consensus format account.
+// 将编码反序列化为StateAccount类型，因为是通过SlimAccount序列化的，
+// 所以先反序列化为SlimAccount，再转为StateAccount类型
 func FullAccount(data []byte) (*StateAccount, error) {
 	var slim SlimAccount
 	if err := rlp.DecodeBytes(data, &slim); err != nil {
@@ -145,6 +147,7 @@ func FullAccount(data []byte) (*StateAccount, error) {
 }
 
 // FullAccountRLP converts data on the 'slim RLP' format into the full RLP-format.
+// 将精简版的SlimAccount类型的RLP编码转为StateAccount类型的编码
 func FullAccountRLP(data []byte) ([]byte, error) {
 	account, err := FullAccount(data)
 	if err != nil {
