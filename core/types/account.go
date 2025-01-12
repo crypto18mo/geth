@@ -55,10 +55,20 @@ type Account struct {
 	PrivateKey []byte `json:"secretKey,omitempty"`
 }
 
+// 在序列化/反序列化的时候，将字段变成更容易被JSON处理的格式
 type accountMarshaling struct {
-	Code       hexutil.Bytes
-	Balance    *math.HexOrDecimal256
-	Nonce      math.HexOrDecimal64
+	// 将code变成十六进制字符串，这样方便存储和传输
+	// 在转换之前，[]byte是一组字节，类似于[]byte{0x60,0x80,0x60,0x40,0x52,...}
+	// 转换之后，类似于"0x6080604052348015600f57600080fd5b"，更直观了
+	Code hexutil.Bytes
+	// big.Int有两种表示方式，一种是十进制，另一种是十六进制，带0x，
+	// 在转换为math.HexOrDecimal256的时候，根据是否带0x来决定转成哪种格式
+	Balance *math.HexOrDecimal256
+	Nonce   math.HexOrDecimal64
+	// 将Hash类型转换为storageJSON，storageJSON底层也是Hash，不过支持数据
+	// 位数少于64位的时候补零。之所以会出现补零的情况，是因为在序列化的时候，
+	// 有时候数值比较小，所以用32个字节的时候，前面很多零，为了节约空间，
+	// 把这些零去掉了。在反序列化为Hash实例的时候，需要完整的32字节，所以把零加回来
 	Storage    map[storageJSON]storageJSON
 	PrivateKey hexutil.Bytes
 }
@@ -67,6 +77,7 @@ type accountMarshaling struct {
 // unmarshalling from hex.
 type storageJSON common.Hash
 
+// 反序列化为storageJSON类型，检查字节数组，然后解码之后，如果需要补零的话，就补零
 func (h *storageJSON) UnmarshalText(text []byte) error {
 	text = bytes.TrimPrefix(text, []byte("0x"))
 	if len(text) > 64 {
@@ -79,20 +90,31 @@ func (h *storageJSON) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// 将storageJSON序列化为适合JSON的字节数组，去掉了没有使用的0
 func (h storageJSON) MarshalText() ([]byte, error) {
 	return hexutil.Bytes(h[:]).MarshalText()
 }
 
 // GenesisAlloc specifies the initial state of a genesis block.
+// 这个结构是特别定义的表示设置好的账号，这些账号会被添加到创世区块上
 type GenesisAlloc map[common.Address]Account
 
 func (ga *GenesisAlloc) UnmarshalJSON(data []byte) error {
+	// 生成一个临时map
 	m := make(map[common.UnprefixedAddress]Account)
+	// 将数据解析到临时map中
 	if err := json.Unmarshal(data, &m); err != nil {
 		return err
 	}
+	// 将传入的GenesisAlloc指针指向一个新生成的GenesisAlloc实例上
 	*ga = make(GenesisAlloc)
 	for addr, a := range m {
+		// 将临时map中的每一项都取出来，key变成地址类型，
+		// 然后把key和value都复制给ga
+		// 从这里就可以看出来，这一步就是把一些预设好的账号更新到这个ga上
+		// 这个ga就构成了这个链在一开始的时候的帐号状态
+		// 从状态树的角度上来说，这是直接赋值的，算是初始化，创世区块的
+		// 状态树的根哈希也是在这个基础上计算出来的
 		(*ga)[common.Address(addr)] = a
 	}
 	return nil
