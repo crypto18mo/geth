@@ -76,18 +76,46 @@ func (m *mutation) isDelete() bool {
 // trie, storage tries) will no longer be functional. A new state instance
 // must be created with new root and updated database for accessing post-
 // commit states.
+// 这个StateDB可以理解成底层保存状态的数据库向上层暴露的接口，通过这个接口，我们就可以从数据库
+// 读状态和写状态。是上层EVM与底层数据库（MPT结构）的桥梁。
 type StateDB struct {
-	db         Database
+	// db就是底层数据库，这个Database是底层数据库的接口，到时候传入一个实现了这个接口的类型的实例
+	db Database
+	// 这个prefetcher，顾名思义，就是提前加载Trie数据，以减少交易执行的时候频繁读硬盘所带来的性能瓶颈
+	// 以太坊的状态数据，是存储在MPT结构的数据库中，实现这个数据的数据库，比如LevelDB，是存在硬盘的
+	// 那EVM访问硬盘肯定不如访问内存快。交易执行的时候，EVM会先询问这个变量，是否有需要的Trie，如果有，
+	// 直接用，没有再去硬盘取。之前提到过的交易类型中的AccessList，就和这个有关系，prefetcher通过
+	// AccessList可以精准的加载所需要的账户和storage到内存中
 	prefetcher *triePrefetcher
-	trie       Trie
-	reader     Reader
+	// 状态树，大名鼎鼎的状态树，他记录了所有账户的状态，所以也叫世界树
+	// 这里拓展一下，说一下状态树和数据库的关系，这两者经常被一起提到，他们的关系也是紧密的
+	// 可以把数据库看作是最底层，是物理层，将数据通过键值对的形式持久化的保存起来，
+	// 而状态树，是形容数据库中的数据的组织方式，是逻辑层，用来组织和管理数据的全局状态，
+	// 当我们说状态树的MPT结构保存了整个账户的状态的时候，其实是将保存了账户信息的节点序列化之后
+	// 存入到数据库中的，流程是一个账户类型，先取哈希值，这个哈希值作为他在状态树中的路径，他的数据
+	// 被打包成一个Trie Node，挂载到状态树上，具体可以看一下这个图：
+	// https://fisco-bcos-documentation.readthedocs.io/en/latest/docs/design/storage/mpt.html
+	// 下一步是将这个Trie Node保存在物理意义上的数据库中，做法是先对这个Node进行RLP编码，
+	// 然后对编码后的数据再取哈希，这个哈希作为数据库的key，存入数据库中
+	// 那交易会改变状态树中节点的内容，进而一系列相关的节点都会改变，状态树的根哈希也会变化，
+	// 那么这些被修改的节点会再一次的被RLP编码，然后再存入到数据库中
+	// 状态树和数据库都在试图表达同一个数据，只不过数据库是是通过键值对方式表达，状态树通过树的结构表达
+	// 所以在代码中，我们也有两种方式去取数据，一种是通过Trie取，另一种是通过数据库，输入key来直接取
+	trie Trie
+	// 用于读取数据库的接口
+	reader Reader
 
 	// originalRoot is the pre-state root, before any changes were made.
 	// It will be updated when the Commit is called.
+	// 在交易执行之前的状态树的根哈希值，当修改commit之后，这个值就会被更新
 	originalRoot common.Hash
 
 	// This map holds 'live' objects, which will get modified while
 	// processing a state transition.
+	// 和当前交易相关的一些地址所对应的stateObject实例。在交易执行的时候，如果某个地址被首次访问，
+	// 那么StateDB会从状态树或者LevelDB去加载这个账户的状态，然后将这个状态封装为stateObject，
+	// 也就是之前讨论过的账户“主内”的那个结构。然后把这个stateObject缓存在这个stateObjects中，
+	// 通过缓存，可以避免多次从硬盘读取。等到交易结束，就可以把这些被修改过的账户统一更新到数据库
 	stateObjects map[common.Address]*stateObject
 
 	// This map holds 'deleted' objects. An object with the same address

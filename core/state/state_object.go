@@ -44,6 +44,14 @@ func (s Storage) Copy() Storage {
 // - First you need to obtain a state object.
 // - Account values as well as storages can be accessed and modified through the object.
 // - Finally, call commit to return the changes of storage trie and update account data.
+// stateObject表示一个完整的账户对象，但是我们在types文件夹下，还有一个StateAccount，也是账户对象，那它们的区别是什么？
+// 简单说，就是一个主内，一个主外。这里的stateObject包含的数据比较更多一些。为什么说主内呢？
+// 因为他主要负责对区块链进行状态更新，存储更新，代码更新，自毁等操作，是对区块链内部进行修改。
+// 这也是为什么他叫做stateObject，他是一个状态体，处于可变状态下，所以，这里要处理，也就是如何让这个可变体进行变化，
+// 这种变化，主要就是对Trie树进行改变，进而改变数据库，使得修改可以持久化的保存在硬盘。
+// 这一系列的过程，可以看作是区块链内部做的一系列更新，所以叫做主内。
+// 而当改变结束，状态确定之后，那么可以用types文件夹下的StateAccount来表示一个账户的静态信息，此时就是主外，
+// 就是当这个账户信息需要与外界进行沟通了，主要是网络传输之类的，那么就用这个StateAccount实例
 type stateObject struct {
 	db       *StateDB
 	address  common.Address      // address of ethereum account
