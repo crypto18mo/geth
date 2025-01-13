@@ -52,6 +52,7 @@ const (
 	deletion
 )
 
+// 记录交易中账户产生的变更的变更结构
 type mutation struct {
 	typ     mutationType
 	applied bool
@@ -99,7 +100,7 @@ type StateDB struct {
 	// 然后对编码后的数据再取哈希，这个哈希作为数据库的key，存入数据库中
 	// 那交易会改变状态树中节点的内容，进而一系列相关的节点都会改变，状态树的根哈希也会变化，
 	// 那么这些被修改的节点会再一次的被RLP编码，然后再存入到数据库中
-	// 状态树和数据库都在试图表达同一个数据，只不过数据库是是通过键值对方式表达，状态树通过树的结构表达
+	// 状态树和数据库都在试图表达同一个数据，只不过数据库是是通过键值对方式表达，状态树通过树的结构表达，
 	// 所以在代码中，我们也有两种方式去取数据，一种是通过Trie取，另一种是通过数据库，输入key来直接取
 	trie Trie
 	// 用于读取数据库的接口
@@ -123,12 +124,15 @@ type StateDB struct {
 	// resurrection. The account value is tracked as the original value
 	// before the transition. This map is populated at the transaction
 	// boundaries.
+	// 记录在交易中被销毁的账户，但是这是一个待清理的垃圾箱，
+	// 等到交易commit之后，再真正将状态树中的对应节点删除
 	stateObjectsDestruct map[common.Address]*stateObject
 
 	// This map tracks the account mutations that occurred during the
 	// transition. Uncommitted mutations belonging to the same account
 	// can be merged into a single one which is equivalent from database's
 	// perspective. This map is populated at the transaction boundaries.
+	// 记录在交易中账户产生的变更
 	mutations map[common.Address]*mutation
 
 	// DB error.
@@ -138,13 +142,17 @@ type StateDB struct {
 	// returned by StateDB.Commit. Notably, this error is also shared
 	// by all cached state objects in case the database failure occurs
 	// when accessing state of accounts.
+	// 访问数据库时产生的错误信息
 	dbErr error
 
 	// The refund counter, also used by state transitioning.
+	// 记录要退还的Gas数量
 	refund uint64
 
 	// The tx context and all occurred logs in the scope of transaction.
-	thash   common.Hash
+	// 当前交易的哈希值
+	thash common.Hash
+	// 当前交易在区块中的index
 	txIndex int
 	logs    map[common.Hash][]*types.Log
 	logSize uint
