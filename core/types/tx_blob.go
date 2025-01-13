@@ -29,6 +29,7 @@ import (
 )
 
 // BlobTx represents an EIP-4844 transaction.
+// 用于传输和存储Blob数据的交易类型
 type BlobTx struct {
 	ChainID    *uint256.Int
 	Nonce      uint64
@@ -39,14 +40,18 @@ type BlobTx struct {
 	Value      *uint256.Int
 	Data       []byte
 	AccessList AccessList
+	// 发起这个交易的地址愿意支付的gas的最高单位价格，这个a.k.a说的比较清楚
 	BlobFeeCap *uint256.Int // a.k.a. maxFeePerBlobGas
+	// Blobs数据的哈希，做验证用
 	BlobHashes []common.Hash
 
 	// A blob transaction can optionally contain blobs. This field must be set when BlobTx
 	// is used to create a transaction for signing.
+	// Blob数据，这个数据不会上链，之前也讲到过，会临时存储在共识层一段时间，接受验证
 	Sidecar *BlobTxSidecar `rlp:"-"`
 
 	// Signature values
+	// 交易签名
 	V *uint256.Int `json:"v" gencodec:"required"`
 	R *uint256.Int `json:"r" gencodec:"required"`
 	S *uint256.Int `json:"s" gencodec:"required"`
@@ -54,9 +59,12 @@ type BlobTx struct {
 
 // BlobTxSidecar contains the blobs of a blob transaction.
 type BlobTxSidecar struct {
-	Blobs       []kzg4844.Blob       // Blobs needed by the blob pool
+	// 数据内容
+	Blobs []kzg4844.Blob // Blobs needed by the blob pool
+	// 数据证明
 	Commitments []kzg4844.Commitment // Commitments needed by the blob pool
-	Proofs      []kzg4844.Proof      // Proofs needed by the blob pool
+	// 数据证明
+	Proofs []kzg4844.Proof // Proofs needed by the blob pool
 }
 
 // BlobHashes computes the blob hashes of the given blobs.
@@ -161,7 +169,10 @@ func (tx *BlobTx) gasPrice() *big.Int     { return tx.GasFeeCap.ToBig() }
 func (tx *BlobTx) value() *big.Int        { return tx.Value.ToBig() }
 func (tx *BlobTx) nonce() uint64          { return tx.Nonce }
 func (tx *BlobTx) to() *common.Address    { tmp := tx.To; return &tmp }
-func (tx *BlobTx) blobGas() uint64        { return params.BlobTxBlobGasPerBlob * uint64(len(tx.BlobHashes)) }
+
+// 交易所消耗的总的BlobGas的数量，每个Blob的gas价格从params中来，EIP4844也规定了每个Blob的Gas消耗量，
+// 和BaseFee一样，根据使用情况来动态调整价格。所以总BlobGas的消耗量就是单个Blob的Gas价格乘上Blob的数量
+func (tx *BlobTx) blobGas() uint64 { return params.BlobTxBlobGasPerBlob * uint64(len(tx.BlobHashes)) }
 
 func (tx *BlobTx) effectiveGasPrice(dst *big.Int, baseFee *big.Int) *big.Int {
 	if baseFee == nil {

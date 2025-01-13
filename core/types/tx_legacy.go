@@ -24,6 +24,7 @@ import (
 )
 
 // LegacyTx is the transaction data of the original Ethereum transactions.
+// 传统的交易类型
 type LegacyTx struct {
 	Nonce    uint64          // nonce of sender account
 	GasPrice *big.Int        // wei per gas

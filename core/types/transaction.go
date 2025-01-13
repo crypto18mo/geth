@@ -89,6 +89,7 @@ type Transaction struct {
 }
 
 // NewTx creates a new transaction.
+// 创建一个新的交易
 func NewTx(inner TxData) *Transaction {
 	tx := new(Transaction)
 	tx.setDecoded(inner.copy(), 0)
@@ -100,9 +101,16 @@ func NewTx(inner TxData) *Transaction {
 // This is implemented by DynamicFeeTx, LegacyTx and AccessListTx.
 // 这个TxData包含了交易中的核心内容
 // 这是一个接口类型，这就意味着交易这个类型可以被拓展，这和Java的设计思想一样
-// 比如不同版本的以太坊，对于gas的计算方式就不同了，那么对于gas()只要有不同的实现即可
+// 比如不同类型的交易，对于gas的计算方式就不同了，那么对于gas()只要有不同的实现即可
 // 所有实现了所有接口中方法的类型，都可以被当作是TxData
 // 现在以太坊有DynamicFeeTx, LegacyTx and AccessListTx这三种类型实现了这个接口
+// 还有BlobTx和SetCodeTx类型也实现了这个接口
+// 随着以太坊的发展，现在有了几种交易类型，侧重点都不同，可以根据需求来选择合适的类型
+// EIP1559，就是DynamicFeeTx类型，baseFee和小费那个，这个现在普通交易默认的交易类型
+// EIP2930，就是AccessListTx类型，这个把访问的合约及其地址都列出来了，适合合约密集型的交易
+// LegacyTx，就是传统交易类型
+// EIP4844，就是Blob交易类型，用于Rollup，可以带Blob数据的交易类型
+// EIP7702，就是SetCodeTx交易类型，允许被授权的EOA地址临时变成合约地址，执行合约，然后再恢复成EOA
 type TxData interface {
 	// 返回交易的类型，是传统的交易，还是新协议的交易
 	txType() byte // returns the type ID
@@ -287,6 +295,7 @@ func (tx *Transaction) decodeTyped(b []byte) (TxData, error) {
 }
 
 // setDecoded sets the inner transaction and size after decoding.
+// 向交易实例填充数据
 func (tx *Transaction) setDecoded(inner TxData, size uint64) {
 	tx.inner = inner
 	tx.time = time.Now()

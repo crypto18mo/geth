@@ -42,6 +42,7 @@ type AccessTuple struct {
 }
 
 // StorageKeys returns the total number of storage keys in the access list.
+// 返回访问过的storage的个数，一个交易中，可能会访问多个合约的多个storage，所以加在一起
 func (al AccessList) StorageKeys() int {
 	sum := 0
 	for _, tuple := range al {
@@ -51,6 +52,7 @@ func (al AccessList) StorageKeys() int {
 }
 
 // AccessListTx is the data of EIP-2930 access list transactions.
+// 这个类型的交易通过添加了AccessList提前声明了交易访问的合约和slot来降低Gas消耗
 type AccessListTx struct {
 	ChainID    *big.Int        // destination chain ID
 	Nonce      uint64          // nonce of sender account

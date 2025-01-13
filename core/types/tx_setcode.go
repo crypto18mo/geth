@@ -48,17 +48,27 @@ func AddressToDelegation(addr common.Address) []byte {
 
 // SetCodeTx implements the EIP-7702 transaction type which temporarily installs
 // the code at the signer's address.
+// 这种交易类型允许被授权的EOA地址临时变成合约地址，执行合约，然后再恢复成EOA
+// 具体流程是：
+//  1. 地址A用他的私钥，对授权信息签名，这一步可以线下进行，使用的是SignSetCode方法，
+//     返回SetCodeAuthorization，这个授权信息就表示地址A愿意代码挂载到他的地址上
+//  2. 交易发起者构建一笔SetCodeTx，其中包含了A签名过的授权信息和挂载的代码，代码在Data字段中
+//  3. 节点收到交易，使用Authority方法验证签名，确保授权合法
+//  4. 地址A被赋予了临时代码，然后执行交易
+//  5. 交易结束，临时代码被移除，地址A恢复为EOA状态
 type SetCodeTx struct {
-	ChainID    uint64
-	Nonce      uint64
-	GasTipCap  *uint256.Int // a.k.a. maxPriorityFeePerGas
-	GasFeeCap  *uint256.Int // a.k.a. maxFeePerGas
-	Gas        uint64
-	To         common.Address
-	Value      *uint256.Int
+	ChainID   uint64
+	Nonce     uint64
+	GasTipCap *uint256.Int // a.k.a. maxPriorityFeePerGas
+	GasFeeCap *uint256.Int // a.k.a. maxFeePerGas
+	Gas       uint64
+	To        common.Address
+	Value     *uint256.Int
+	// 在Data数据中，包含了挂载的代码
 	Data       []byte
 	AccessList AccessList
-	AuthList   []SetCodeAuthorization
+	// 授权信息列表，包含了所有同意挂载代码的地址，和这个地址对授权做的签名
+	AuthList []SetCodeAuthorization
 
 	// Signature values
 	V *uint256.Int `json:"v" gencodec:"required"`
@@ -88,6 +98,7 @@ type authorizationMarshaling struct {
 }
 
 // SignSetCode creates a signed the SetCode authorization.
+// 想要授权的用户通过这个方法来做签名
 func SignSetCode(prv *ecdsa.PrivateKey, auth SetCodeAuthorization) (SetCodeAuthorization, error) {
 	sighash := auth.sigHash()
 	sig, err := crypto.Sign(sighash[:], prv)

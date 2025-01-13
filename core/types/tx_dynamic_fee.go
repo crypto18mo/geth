@@ -25,6 +25,7 @@ import (
 )
 
 // DynamicFeeTx represents an EIP-1559 transaction.
+// 带BaseFee和小费的交易类型，普通交易推荐的类型
 type DynamicFeeTx struct {
 	ChainID    *big.Int
 	Nonce      uint64
