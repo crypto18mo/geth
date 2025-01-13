@@ -154,10 +154,23 @@ type StateDB struct {
 	thash common.Hash
 	// 当前交易在区块中的index
 	txIndex int
-	logs    map[common.Hash][]*types.Log
+	// 一个map结构，key是交易的哈希值，value是这笔交易中的日志切片的指针
+	// 在交易执行的时候，如果产生log，就被记录在这里，等到交易结束之后，
+	// 这些交易就被打包进区块了。RPC节点提供一个叫做eth_getBlockRecepits的方法，
+	// 这个方法返回的数据中就包括这些logs，一些开发者就根据这些logs来判断链上
+	// 都发生了什么
+	logs map[common.Hash][]*types.Log
+	// 日志大小
 	logSize uint
 
 	// Preimages occurred seen by VM in the scope of block.
+	// preimages记录了从原始数据的哈希值到原始数据的映射，提供了数据的反查能力
+	// 这里简单的再复习一下storage的存储，在EVM中，storage是一个超级数组，
+	// 其中保存值的那个位置，是由slot等原始数据经过哈希计算之后得到的，有些时候，
+	// 我们需要知道原始数据是什么，但是经由哈希值是无法推出原始数据的，所以，
+	// 我们把哈希值所对应的原始数据在这里保存好，等到需要的时候在这里取
+	// 我们看call graph中的opcode操作的时候，会经常看到SLOAD和SSTORE,
+	// 可以看到通过哈希值确定存储位置的操作
 	preimages map[common.Hash][]byte
 
 	// Per-transaction access list
