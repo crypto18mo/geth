@@ -208,11 +208,16 @@ type txLookup struct {
 // important to note that GetBlock can return any block and does not need to be
 // included in the canonical one where as GetBlockByNumber always represents the
 // canonical chain.
+// 区块链结构
 type BlockChain struct {
+	// 区块链的一些核心配置，包括链ID，硬分叉的时间戳等
 	chainConfig *params.ChainConfig // Chain & network configuration
-	cacheConfig *CacheConfig        // Cache configuration for pruning
+	// 对于缓存方面的一些配置，主要是对于内存和硬盘的一些使用策略
+	cacheConfig *CacheConfig // Cache configuration for pruning
 
-	db            ethdb.Database                   // Low level persistent database to store final content in
+	// 链上数据最终存储的数据库
+	db ethdb.Database // Low level persistent database to store final content in
+	// 用于快速访问状态树叶子节点的快照树
 	snaps         *snapshot.Tree                   // Snapshot tree for fast trie leaf access
 	triegc        *prque.Prque[int64, common.Hash] // Priority queue mapping block numbers to tries to gc
 	gcproc        time.Duration                    // Accumulates canonical block processing for trie dumping
