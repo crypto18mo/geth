@@ -77,11 +77,14 @@ func (m *mutation) isDelete() bool {
 // trie, storage tries) will no longer be functional. A new state instance
 // must be created with new root and updated database for accessing post-
 // commit states.
-// 这个StateDB可以理解成底层保存状态的数据库向上层暴露的接口，通过这个接口，我们就可以从数据库
-// 读状态和写状态。是上层EVM与底层数据库（MPT结构）的桥梁。
 // 对于StateDB的理解，我觉得是在处理一个区块的生命周期内，这个StateDB实例会使用一次，而不是每个交易
 // 使用一次，在处理一个区块的时候，EVM会不断的一些信息传递给StateDB实例，然后等到整个区块的交易都执行
-// 完毕之后，再把StateDB中的变更统一提交到数据库中
+// 完毕之后，再把StateDB中的变更统一提交到状态树Trie和数据库中
+// 在流程上，区块处理开始的时候，会初始化一个新的StateDB实例，然后EVM会执行区块中的交易，然后EVM会
+// 在执行交易的时候，通过StateDB实例对账户和合约的状态进行读写，交易结束之后，此时的变更会保存在
+// StateDB实例上，等到区块中所有的交易都结束之后，会将StateDB实例上的变更一次提交到状态树和数据库中
+// 所以这个StateDB可以理解成底层保存状态的数据库向上层暴露的接口，通过这个接口，我们就可以从数据库
+// 读状态和写状态。是上层EVM与底层数据库（MPT结构）的桥梁。
 type StateDB struct {
 	// db就是底层数据库，这个Database是底层数据库的接口，到时候传入一个实现了这个接口的类型的实例
 	db Database
