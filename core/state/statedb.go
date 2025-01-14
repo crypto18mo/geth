@@ -79,6 +79,9 @@ func (m *mutation) isDelete() bool {
 // commit states.
 // 这个StateDB可以理解成底层保存状态的数据库向上层暴露的接口，通过这个接口，我们就可以从数据库
 // 读状态和写状态。是上层EVM与底层数据库（MPT结构）的桥梁。
+// 对于StateDB的理解，我觉得是在处理一个区块的生命周期内，这个StateDB实例会使用一次，而不是每个交易
+// 使用一次，在处理一个区块的时候，EVM会不断的一些信息传递给StateDB实例，然后等到整个区块的交易都执行
+// 完毕之后，再把StateDB中的变更统一提交到数据库中
 type StateDB struct {
 	// db就是底层数据库，这个Database是底层数据库的接口，到时候传入一个实现了这个接口的类型的实例
 	db Database
@@ -174,20 +177,29 @@ type StateDB struct {
 	preimages map[common.Hash][]byte
 
 	// Per-transaction access list
-	accessList   *accessList
+	// 记录访问过的地址和其slot，这是和EIP2930 AccessList交易类型有一些关系的
+	// 通过这个list可以知道哪些地址和slot会被访问，便于节点提前加载，节省Gas
+	accessList *accessList
+	// 记录交易执行的时候访问账户和slot的事件
 	accessEvents *AccessEvents
 
 	// Transient storage
+	// 在一笔交易执行过程中，会有一些临时数据需要存储，此时就使用这个轻量级的小数据库，
+	// 也就是这个transientStorage，在OPCODE中，使用TSTORE和TLOAD来从这里存取，
+	// 使用这个的好处是存储在EVM中，而非状态树，所以不影响链上状态，交易结束自动清空
 	transientStorage transientStorage
 
 	// Journal of state modifications. This is the backbone of
 	// Snapshot and RevertToSnapshot.
+	// 状态的更改日志，这个可以用于Snapshot和RevertToSnapshot
 	journal *journal
 
 	// State witness if cross validation is needed
+	// 状态见证
 	witness *stateless.Witness
 
 	// Measurements gathered during execution for debugging purposes
+	// 下面的变量是为了性能监控的，记录一些行为的耗时
 	AccountReads    time.Duration
 	AccountHashes   time.Duration
 	AccountUpdates  time.Duration
@@ -198,6 +210,7 @@ type StateDB struct {
 	SnapshotCommits time.Duration
 	TrieDBCommits   time.Duration
 
+	// 一些统计信息，统计账户和存储的访问和更新次数
 	AccountLoaded  int          // Number of accounts retrieved from the database during the state transition
 	AccountUpdated int          // Number of accounts updated during the state transition
 	AccountDeleted int          // Number of accounts deleted during the state transition
