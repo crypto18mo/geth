@@ -27,6 +27,7 @@ import (
 	"github.com/holiman/uint256"
 )
 
+// 记录快照的列表，每个快照包含一个id，和在journal中的位置，这个位置其实就是entries列表中的index
 type revision struct {
 	id           int
 	journalIndex int
@@ -48,16 +49,26 @@ type journalEntry interface {
 // journal contains the list of state modifications applied since the last state
 // commit. These are tracked to be able to be reverted in the case of an execution
 // exception or request for reversal.
+// 这个journal的工作原理是每当有状态变更的时候，都会追加到entries这个切片上面，追加的内容
+// 包括旧的值，被修改的账户也会记录到dirties上面，交易开始前，通过snapshot来创建快照，
+// 如果交易失败，就通过revert回滚。整个区块执行完毕之后，将变更commit到状态树
 type journal struct {
-	entries []journalEntry         // Current changes tracked by the journal
+	// 这个entries记录了所有的状态变更，包括余额，Nonce，存储和代码等
+	entries []journalEntry // Current changes tracked by the journal
+	// 记录被修改的和被访问的，也就是脏了的地址，和该账户被修改或者被访问的次数，感觉这个有点像AccessList，
+	// 通过这个列表就可以快速知道被修改或者被访问的地址，注意，访问过的也算
 	dirties map[common.Address]int // Dirty accounts and the number of changes
-
+	// 记录快照的列表，每个快照包含一个id，和在journal中的位置
 	validRevisions []revision
+	// 快照ID
 	nextRevisionId int
 }
 
 // newJournal creates a new initialized journal.
 func newJournal() *journal {
+	// 在这里，可以看到，在声明一个新的journal的时候，只声明了dirties这个map，但是
+	// 别的却没写，这是因为在Go语言中，map类型的变量必须显式声明，写出来，但是这个结构
+	// 中别的类型不声明，使用nil进行操作也不会报错，只有map类型必须要写出来声明
 	return &journal{
 		dirties: make(map[common.Address]int),
 	}
@@ -66,14 +77,28 @@ func newJournal() *journal {
 // reset clears the journal, after this operation the journal can be used anew.
 // It is semantically similar to calling 'newJournal', but the underlying slices
 // can be reused.
+// 将journal实例重置，这样可以复用内存
 func (j *journal) reset() {
+	// j.entries[:0]的意思是将原来的切片的长度重置为0，但是容量不变，
+	// 同时，底层数据不会释放，但是不可访问
+	// 这里拓展一下Go语言的切片，记住重要的一点，就是切片的底层是数组，切片只是在数组之上，
+	// 加入了一些动态长度的方法而已。在切片的底层，有一个指针，指向了数组，然后有一个变量，
+	// 叫做cap，用来表示容量，也就是这个数组的长度，这是切片能装入数据的极限，如果超过这个
+	// 容量，就需要底层的数组扩容。然后切片还有一个变量，叫做长度len，这个变量是显示当前
+	// 这个切片用到哪里了，真正被使用的部分，这里通过[:0]设置长度为0，其实就是把之前的数据
+	// 都不用了，虽然没有删除，但是切片依靠长度这个变量，依然可以保证旧数据不会被访问到
 	j.entries = j.entries[:0]
 	j.validRevisions = j.validRevisions[:0]
+	// 清空map，但是不重新分配内存
 	clear(j.dirties)
 	j.nextRevisionId = 0
 }
 
 // snapshot returns an identifier for the current revision of the state.
+// 这里的validRevisions其实记录的就是一个列表，列表中每个元素都是一个revision对象，
+// 在revision对象里面，记录的就是一个journal的index，所以，本质上，就是为journal
+// 列表中的指定位置打个标记，起个名字，等到需要revert的时候，直接把journal列表
+// 指定位置后面的一删除即可
 func (j *journal) snapshot() int {
 	id := j.nextRevisionId
 	j.nextRevisionId++
@@ -82,14 +107,26 @@ func (j *journal) snapshot() int {
 }
 
 // revertToSnapshot reverts all state changes made since the given revision.
+// 回滚到指定的快照点
 func (j *journal) revertToSnapshot(revid int, s *StateDB) {
 	// Find the snapshot in the stack of valid snapshots.
+	// 这里使用的是Go语言的二分查找法，第一个参数是搜索的长度，第二个参数是一个方法，
+	// 用来返回是否满足条件，而这个搜索方法会通过返回的结果，来调整下一次的index
+	// 最终的目的是找到列表中第一个满足这个条件的元素的index。在这里，和搜索指定值
+	// 的思路不同，这是搜索的是大于等于，之所以这样做，是为了让搜索方法可以通过返回
+	// 值来知道下一次应该选择更小的index，还是更大的index，所以使用大于是sort.Search
+	// 的标准写法，如果找不到，就会返回搜索的列表的长度，表示没有找到。而这里要注意，
+	// 这里并非是精确的搜索，这里找到的是第一个满足条件的最小索引，这里也没有规定一定要
+	// 找到revid，而是规定的要找到大于等于revid的最小索引，所以，如果想要revid确定等于
+	// 这个索引，也就是idx的值的话，还需要再做判断
 	idx := sort.Search(len(j.validRevisions), func(i int) bool {
 		return j.validRevisions[i].id >= revid
 	})
+	// 在这里，确保索引idx所表示的值必须要等于revid
 	if idx == len(j.validRevisions) || j.validRevisions[idx].id != revid {
 		panic(fmt.Errorf("revision id %v cannot be reverted", revid))
 	}
+	// 这个snapshot实际上就是journal列表中的index，从这开始截断即可完成回滚
 	snapshot := j.validRevisions[idx].journalIndex
 
 	// Replay the journal to undo changes and remove invalidated snapshots
@@ -108,17 +145,23 @@ func (j *journal) append(entry journalEntry) {
 // revert undoes a batch of journalled modifications along with any reverted
 // dirty handling too.
 func (j *journal) revert(statedb *StateDB, snapshot int) {
+	// 从后往前，把journal中的entries里面的journalEntry实例一个个恢复，直到snapshot点
 	for i := len(j.entries) - 1; i >= snapshot; i-- {
 		// Undo the changes made by the operation
+		// StateDB实例记录了更新之后的状态，所以需要回滚的话，就需要把这些更新之后状态
+		// 根据journalEntry实例里面记录的旧值给恢复成初始值，这一步就是真正的回滚操作
 		j.entries[i].revert(statedb)
 
 		// Drop any dirty tracking induced by the change
+		// 把当前这个entry脏到的地址拿出来，因为要回滚，所以把j.dirties中这个地址的
+		// 被脏次数减一，如果减成0了，那么就从j.dirties中删除
 		if addr := j.entries[i].dirtied(); addr != nil {
 			if j.dirties[*addr]--; j.dirties[*addr] == 0 {
 				delete(j.dirties, *addr)
 			}
 		}
 	}
+	// 将snapshot之后的状态都删除，完成回滚
 	j.entries = j.entries[:snapshot]
 }
 
@@ -166,8 +209,11 @@ func (j *journal) destruct(addr common.Address) {
 
 func (j *journal) storageChange(addr common.Address, key, prev, origin common.Hash) {
 	j.append(storageChange{
-		account:   addr,
-		key:       key,
+		account: addr,
+		key:     key,
+		// 这里有两个原始值，prev是指当前交易前的原始值，而origin指的是当前区块前的原始值
+		// 这是针对不同级别的回滚的时候所用到的值，如果是交易失败，就回滚到较以前，
+		// 如果是区块重组，那么整个区块都需要回滚，此时就需要用到origvalue一次回滚到区块初始值
 		prevvalue: prev,
 		origvalue: origin,
 	})
@@ -206,10 +252,16 @@ func (j *journal) nonceChange(address common.Address, prev uint64) {
 	})
 }
 
+// 这个方法记录在交易的时候被访问过的地址
 func (j *journal) touchChange(address common.Address) {
 	j.append(touchChange{
 		account: address,
 	})
+	// 这里的ripemd是以太坊的预编译地址，就是写好的，供大家用的，这里可以发现，刻意的
+	// 多加了一次这个地址的dirty，这是为了在回滚的时候，一些没有被访问的空账户可能会被清理掉，
+	// 而多加一次，可以防止预编译账户不被错误清理。再拓展一下，这是只是针对了0x03这一个预编译
+	// 合约，而对别的预编译合约却没有多加，这是因为EVM对于别的预编译合约正确标记了，会自动处理，
+	// 但是这个0x03没有被处理，所以通过多加一次的方式来保证不被删除
 	if address == ripemd {
 		// Explicitly put it in the dirty-cache, which is otherwise generated from
 		// flattened journals.

@@ -195,6 +195,7 @@ type StateDB struct {
 	// Journal of state modifications. This is the backbone of
 	// Snapshot and RevertToSnapshot.
 	// 状态的更改日志，这个可以用于Snapshot和RevertToSnapshot
+	// journal会在交易执行的时候记录所有对区块链状态的修改，便于回滚
 	journal *journal
 
 	// State witness if cross validation is needed
