@@ -53,18 +53,28 @@ func (s Storage) Copy() Storage {
 // 而当改变结束，状态确定之后，那么可以用types文件夹下的StateAccount来表示一个账户的静态信息，此时就是主外，
 // 就是当这个账户信息需要与外界进行沟通了，主要是网络传输之类的，那么就用这个StateAccount实例
 type stateObject struct {
-	db       *StateDB
-	address  common.Address      // address of ethereum account
-	addrHash common.Hash         // hash of ethereum address of the account
-	origin   *types.StateAccount // Account original data without any change applied, nil means it was not existent
-	data     types.StateAccount  // Account data with all mutations applied in the scope of block
+	// 状态数据库，在处理区块的时候，就是使用这个数据库来保存变更，向状态树和数据库提交变更，属于数据库的接口
+	db *StateDB
+	// 账户地址
+	address common.Address // address of ethereum account
+	// 账户地址的哈希值
+	addrHash common.Hash // hash of ethereum address of the account
+	// 账户在未改变时候的静态状态
+	origin *types.StateAccount // Account original data without any change applied, nil means it was not existent
+	// 账户变更之后的状态
+	data types.StateAccount // Account data with all mutations applied in the scope of block
 
 	// Write caches.
-	trie Trie   // storage trie, which becomes non-nil on first access
+	// 账户的存储树，接口类型
+	trie Trie // storage trie, which becomes non-nil on first access
+	// 合约字节码
 	code []byte // contract bytecode, which gets set when code is loaded
 
-	originStorage  Storage // Storage entries that have been accessed within the current block
-	dirtyStorage   Storage // Storage entries that have been modified within the current transaction
+	// 当前区块访问过的storage
+	originStorage Storage // Storage entries that have been accessed within the current block
+	// 当前交易修改的storage
+	dirtyStorage Storage // Storage entries that have been modified within the current transaction
+	// 当前区块修改的storage
 	pendingStorage Storage // Storage entries that have been modified within the current block
 
 	// uncommittedStorage tracks a set of storage entries that have been modified
@@ -76,13 +86,16 @@ type stateObject struct {
 	// boundary; however post the byzantium fork, the commit will only be performed
 	// at the end of block, this set essentially tracks all the modifications
 	// made within the block.
+	// 拜占庭升级之后，这个值记录区块内没有commit的storage
 	uncommittedStorage Storage
 
 	// Cache flags.
+	// 代码是否已经被修改的表示，我发现在geth中，一旦和共识内容相关的数据被修改了之后，就管这个数据叫dirty了
 	dirtyCode bool // true if the code was updated
 
 	// Flag whether the account was marked as self-destructed. The self-destructed
 	// account is still accessible in the scope of same transaction.
+	// 账户是否在交易过程中被销毁，在同一笔交易中，销毁的合约依然可以被访问
 	selfDestructed bool
 
 	// This is an EIP-6780 flag indicating whether the object is eligible for
@@ -90,6 +103,8 @@ type stateObject struct {
 	// the contract is just created within the current transaction, or when the
 	// object was previously existent and is being deployed as a contract within
 	// the current transaction.
+	// 账户是否是当前交易中刚部署的新合约，这个变量是和自毁操作相配合的，只有新合约在部署的时候
+	// 才能执行自毁操作，旧合约，或者部署这个新合约的交易结束之后的合约，就都不能自毁了
 	newContract bool
 }
 
