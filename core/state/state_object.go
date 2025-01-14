@@ -57,7 +57,7 @@ type stateObject struct {
 	db *StateDB
 	// 账户地址
 	address common.Address // address of ethereum account
-	// 账户地址的哈希值
+	// 账户地址的哈希值，计算方式为crypto.Keccak256Hash(address[:])，先将地址转为字节切片，在取哈希
 	addrHash common.Hash // hash of ethereum address of the account
 	// 账户在未改变时候的静态状态
 	origin *types.StateAccount // Account original data without any change applied, nil means it was not existent
@@ -70,9 +70,11 @@ type stateObject struct {
 	// 合约字节码
 	code []byte // contract bytecode, which gets set when code is loaded
 
-	// 当前区块访问过的storage
+	// 以下四个storage是为了在交易和区块两个层面都管理好slot在各阶段的值，
+	// 在提交之前把原值和修改值都记录下来，只要不提交，如果需要回滚的话，就可以根据这些记录来回滚
+	// 当前区块访问过的storage，只要被访问过，就记录到这里，因为一访问就记录，所以记录的都是原始值
 	originStorage Storage // Storage entries that have been accessed within the current block
-	// 当前交易修改的storage
+	// 当前交易修改的storage，当交易完成之后，这些storage会合并到pendingStorage中，然后此storage会被清空
 	dirtyStorage Storage // Storage entries that have been modified within the current transaction
 	// 当前区块修改的storage
 	pendingStorage Storage // Storage entries that have been modified within the current block
@@ -86,7 +88,7 @@ type stateObject struct {
 	// boundary; however post the byzantium fork, the commit will only be performed
 	// at the end of block, this set essentially tracks all the modifications
 	// made within the block.
-	// 拜占庭升级之后，这个值记录区块内没有commit的storage
+	// 拜占庭升级之后，这个值记录区块内没有commit的storage存储变更
 	uncommittedStorage Storage
 
 	// Cache flags.
@@ -109,21 +111,33 @@ type stateObject struct {
 }
 
 // empty returns whether the account is considered empty.
+// 判断账户是否为空，这里使用的是访问最新状态的data，而非原始状态origin，所以很可能这个方法
+// 会在交易结束之后被调用，来观察是否为空账户，这样空账户就有可能被删除，以节省状态树的空间
 func (s *stateObject) empty() bool {
 	return s.data.Nonce == 0 && s.data.Balance.IsZero() && bytes.Equal(s.data.CodeHash, types.EmptyCodeHash.Bytes())
 }
 
 // newObject creates a state object.
+// 创建一个新的账户对象
 func newObject(db *StateDB, address common.Address, acct *types.StateAccount) *stateObject {
+	// 在这里是一个指针赋值，也就是说，origin和acct共同指向一块内存，共享同一块数据
 	origin := acct
 	if acct == nil {
 		acct = types.NewEmptyStateAccount()
 	}
 	return &stateObject{
-		db:                 db,
-		address:            address,
-		addrHash:           crypto.Keccak256Hash(address[:]),
-		origin:             origin,
+		db:       db,
+		address:  address,
+		addrHash: crypto.Keccak256Hash(address[:]),
+		origin:   origin,
+		// 在这里思考一个问题，就是在这里data对*acct进行了浅拷贝，但是里面还有一个指针类型的Balance *uint256.Int，
+		// 和字节切片CodeHash []byte，这两个是引用类型，那么当data要修改这两个变量的时候，不是也会把原始数据也修改了吗？
+		// 其实geth采用了一种叫做延迟深拷贝的方法，在需要进行修改的之前，在进行深拷贝，这样做可以避免不必要的内存，
+		// 因为不确定哪些变量是需要修改的，所以为了不增加额外的开销，采用这种延迟深拷贝的方式来避免修改原始数据
+		// 其实stateObject的处理方式应该叫做保护性复制，是通过journal记录下原始值，然后再做修改，其实随着data被修改，
+		// origin中和data使用同一块内存的值也被修改了。
+		// TODO 这里ChatGPT回答的并不是很好，我需要再研究一下，但是起码有journal记录下来了原始值，但是从现在的代码来看，
+		// 修改的值确实也把origin给修改了
 		data:               *acct,
 		originStorage:      make(Storage),
 		dirtyStorage:       make(Storage),
