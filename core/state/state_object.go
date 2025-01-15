@@ -617,11 +617,13 @@ func (s *stateObject) commit() (*accountUpdate, *trienode.NodeSet, error) {
 // AddBalance adds amount to s's balance.
 // It is used to add funds to the destination account of a transfer.
 // returns the previous balance
+// 添加balance
 func (s *stateObject) AddBalance(amount *uint256.Int) uint256.Int {
 	// EIP161: We must check emptiness for the objects such that the account
 	// clearing (0,0,0 objects) can take effect.
 	if amount.IsZero() {
 		if s.empty() {
+			// 为了防止被删除，空账户也要touch一下
 			s.touch()
 		}
 		return *(s.Balance())
