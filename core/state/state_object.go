@@ -166,7 +166,7 @@ func (s *stateObject) touch() {
 //
 // If a new trie is opened, it will be cached within the state object to allow
 // subsequent reads to expand the same trie instead of reloading from disk.
-// 得到账户的存储树，storage trie
+// 得到账户的存储树，storage trie，如果是nil的话，是从硬盘取到的Trie，是最新的
 func (s *stateObject) getTrie() (Trie, error) {
 	if s.trie == nil {
 		tr, err := s.db.db.OpenStorageTrie(s.db.originalRoot, s.address, s.data.Root, s.db.trie)
@@ -185,6 +185,10 @@ func (s *stateObject) getTrie() (Trie, error) {
 // trie in the state object. The caller might want to do that, but it's cleaner
 // to break the hidden interdependency between retrieving tries from the db or
 // from the prefetcher.
+// 从提前加载的预取器中加载Trie
+// prefetcher是在刚开始处理区块的时候，将这些Trie加载到内存中，和数据库中的Trie是数据隔离的，
+// 所以使用他可能造成的问题是有可能得不到最新的Trie数据，prefetcher只能代表区块一开始的时候
+// 的数据，但由于他是在内存中，所以相较于从硬盘中去取最新的Trie，速度上要快，但数据可能滞后
 func (s *stateObject) getPrefetchedTrie() Trie {
 	// If there's nothing to meaningfully return, let the user figure it out by
 	// pulling the trie from disk.

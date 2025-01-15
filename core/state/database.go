@@ -65,6 +65,7 @@ type Database interface {
 }
 
 // Trie is a Ethereum Merkle Patricia trie.
+// 以太坊MPT树的接口，定义了操作所有基于MPT结构的树的一些方法，比如状态树，存储树等
 type Trie interface {
 	// GetKey returns the sha3 preimage of a hashed key that was previously used
 	// to store a value.
