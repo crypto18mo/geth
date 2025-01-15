@@ -495,6 +495,7 @@ func (s *stateObject) updateTrie() (Trie, error) {
 
 // updateRoot flushes all cached storage mutations to trie, recalculating the
 // new storage trie root.
+// 把所有的变更都更新到存储树，然后重新计算树的根哈希，赋值给"主外"的账户实例
 func (s *stateObject) updateRoot() {
 	// Flush cached storage mutations into trie, short circuit if any error
 	// is occurred or there is no change in the trie.
@@ -502,6 +503,7 @@ func (s *stateObject) updateRoot() {
 	if err != nil || tr == nil {
 		return
 	}
+	// 这个哈希算法是由实现Trie接口的实例实现的
 	s.data.Root = tr.Hash()
 }
 
@@ -509,7 +511,10 @@ func (s *stateObject) updateRoot() {
 // fulfills the storage diffs into the given accountUpdate struct.
 func (s *stateObject) commitStorage(op *accountUpdate) {
 	var (
-		buf    = crypto.NewKeccakState()
+		// 创建一个用于计算哈希的实例
+		buf = crypto.NewKeccakState()
+		// 这是一个只作用于当前方法的匿名函数，作为工具函数来使用，一般用来处理小任务
+		// 在这里这个方法用来将一个哈希值编码成RLP格式
 		encode = func(val common.Hash) []byte {
 			if val == (common.Hash{}) {
 				return nil
@@ -518,27 +523,39 @@ func (s *stateObject) commitStorage(op *accountUpdate) {
 			return blob
 		}
 	)
+	// 开始处理等待提交的变更
 	for key, val := range s.pendingStorage {
 		// Skip the noop storage changes, it might be possible the value
 		// of tracked slot is same in originStorage and pendingStorage
 		// map, e.g. the storage slot is modified in tx_a and then reset
 		// back in tx_b.
+		// 和原值一样的跳过
 		if val == s.originStorage[key] {
 			continue
 		}
+		// 得到key的哈希值，之前提到过，storage会根据key的哈希值来确定值的位置
 		hash := crypto.HashData(buf, key[:])
+		// 这里的op是一个accountUpdate类型，我的理解是这个类型是专门为了更新账户使用的
 		if op.storages == nil {
 			op.storages = make(map[common.Hash][]byte)
 		}
+		// 这是关键的一步，就是向这个op实例中保存键值对，而保存的键就是key的哈希值，
+		// 而值是value被RLP编码之后的值，这里说明了storage是如何保存键值对的
 		op.storages[hash] = encode(val)
 		if op.storagesOrigin == nil {
 			op.storagesOrigin = make(map[common.Hash][]byte)
 		}
+		// op.storagesOrigin保存的键还是这个key的哈希值，但是值是这个键的原始值的RLP格式，
+		// 也就是说op.storages存新值，op.storagesOrigin存原始值，通过这样的方式，
+		// 将当前的stateObject实例中关于storage的变更，从stateObject复制到了accountUpdate
+		// 实例中了，我觉得这是为了之后释放这个stateObject，给下一个账户使用做准备
 		op.storagesOrigin[hash] = encode(s.originStorage[key])
 
 		// Overwrite the clean value of storage slots
+		// 将originStorage，也就是原始值修改成新值，也就是从现在开始，新值就成为原始值了
 		s.originStorage[key] = val
 	}
+	// 将pendingStorage清空
 	s.pendingStorage = make(Storage)
 }
 
@@ -547,16 +564,32 @@ func (s *stateObject) commitStorage(op *accountUpdate) {
 //
 // Note, commit may run concurrently across all the state objects. Do not assume
 // thread-safe access to the statedb.
+// 这个commit的作用，我觉得是将当前这个账户中的变更，统一复制到对应的accountUpdata实例中，
+// 这个accountUpdate实例，就是专门用来接收变更的，当accountUpdate实例接收完变更之后，
+// 当前的stateObject就要进入新状态了，进入新状态的意思就是让新的值成为原始值，
+// 因为有可能后续的交易还会访问这个账户，需要这个账户的状态是最新的，才符合实际情况，
+// 相当于accountUpdate暂时把变更存起来，等到所有交易都完成之后，再通过stateDB的commit方法，
+// 把accountUpdate中的变更都存入数据库中
+// 这里思考一个问题，就是为什么一定要把变更存入到accountUpdate中，不存入的话，
+// 当前的stateObject也是最新状态，就直接用stateObject不可以吗？
+// 答案是为了事务隔离，在区块中，每个交易都是独立的，如果后面的交易在被修改的内容上再做修改的话，
+// 如果后面的交易需要回滚，那么就很难恢复了，而对于每一笔交易，都会为被修改的账户建立一个
+// accountUpdate实例，一个账户如果在多个交易中存在，那也每个交易都有一个，这样会让回滚变得容易，
+// 那个交易失败了，直接把那个交易的accountUpdate删除就可以了
 func (s *stateObject) commit() (*accountUpdate, *trienode.NodeSet, error) {
 	// commit the account metadata changes
+	// 就像之前说的，这个accountUpdate就是为了账户变更用的，这里声明一个
 	op := &accountUpdate{
 		address: s.address,
-		data:    types.SlimAccountRLP(s.data),
+		// 将变更之后的账户变成精简版，然后RLP编码
+		data: types.SlimAccountRLP(s.data),
 	}
 	if s.origin != nil {
+		// 将变更之前的账户变成精简版，然后RLP编码
 		op.origin = types.SlimAccountRLP(*s.origin)
 	}
 	// commit the contract code if it's modified
+	// 如果代码被修改过，那么就声明一个op.code来记录
 	if s.dirtyCode {
 		op.code = &contractCode{
 			hash: common.BytesToHash(s.CodeHash()),
@@ -568,9 +601,13 @@ func (s *stateObject) commit() (*accountUpdate, *trienode.NodeSet, error) {
 	s.commitStorage(op)
 	if len(op.storages) == 0 {
 		// nothing changed, don't bother to commit the trie
+		// 将账号的原始状态改为新状态，从现在开始，新状态就是原始状态了
 		s.origin = s.data.Copy()
 		return op, nil, nil
 	}
+	// 这里是更新在内存中的Trie，参数中的false表示不更新叶子节点，只更新结构节点，
+	// 这是因为在调用这个方法之前，updateTrie方法已经把叶子节点都更新到Trie上面去了
+	// 返回值root是更新之后的根哈希，nodes是所有被更新的节点
 	root, nodes := s.trie.Commit(false)
 	s.data.Root = root
 	s.origin = s.data.Copy()
