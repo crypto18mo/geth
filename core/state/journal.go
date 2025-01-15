@@ -56,7 +56,8 @@ type journal struct {
 	// 这个entries记录了所有的状态变更，包括余额，Nonce，存储和代码等
 	entries []journalEntry // Current changes tracked by the journal
 	// 记录被修改的和被访问的，也就是脏了的地址，和该账户被修改或者被访问的次数，感觉这个有点像AccessList，
-	// 通过这个列表就可以快速知道被修改或者被访问的地址，注意，访问过的也算
+	// 通过这个列表就可以快速知道被修改或者被访问的地址，注意，访问过的也算，journal比较严格，访问过就算
+	// dirty，而state_object只有修改了才算dirty
 	dirties map[common.Address]int // Dirty accounts and the number of changes
 	// 记录快照的列表，每个快照包含一个id，和在journal中的位置
 	validRevisions []revision

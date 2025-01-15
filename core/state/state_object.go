@@ -146,10 +146,17 @@ func newObject(db *StateDB, address common.Address, acct *types.StateAccount) *s
 	}
 }
 
+// 将账户标记为自毁
 func (s *stateObject) markSelfdestructed() {
 	s.selfDestructed = true
 }
 
+// 将账户标记为已访问。一个账户是否被访问和是否可能被删除息息相关，
+// 如果一个账户被访问过，那么即使是空账户，也不能被删除
+// 这里拓展一下，对于touch是否算作是dirty，state_object和journal
+// 的理解是不同的，对于journal来说，涉及到访问过与否与空账户被删除的问题，
+// 所以对行为的追踪更严格，所以touch，也就是仅仅是访问，也算是dirty，
+// 而对于state_object来说，只有被修改了的，才算是dirty
 func (s *stateObject) touch() {
 	s.db.journal.touchChange(s.address)
 }
@@ -159,6 +166,7 @@ func (s *stateObject) touch() {
 //
 // If a new trie is opened, it will be cached within the state object to allow
 // subsequent reads to expand the same trie instead of reloading from disk.
+// 得到账户的存储树，storage trie
 func (s *stateObject) getTrie() (Trie, error) {
 	if s.trie == nil {
 		tr, err := s.db.db.OpenStorageTrie(s.db.originalRoot, s.address, s.data.Root, s.db.trie)
