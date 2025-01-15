@@ -388,11 +388,16 @@ func (s *stateObject) finalise() {
 // storage change at all.
 //
 // It assumes all the dirty storage slots have been finalized before.
+// 在一笔交易被执行之后，并且调用了finalize方法之后，这个方法会将这笔交易做的所有更新
+// 都更新到这个账户的存储Trie上面去，注意这里的存储Trie并不是数据库中的Trie，而是在
+// 内存中的这个账户的Trie，这么做的目的是，在之后的交易中需要获得这个账户最新的状态，
+// 所以需要将账户在内存中更新
 func (s *stateObject) updateTrie() (Trie, error) {
 	// Short circuit if nothing was accessed, don't trigger a prefetcher warning
 	if len(s.uncommittedStorage) == 0 {
 		// Nothing was written, so we could stop early. Unless we have both reads
 		// and witness collection enabled, in which case we need to fetch the trie.
+		// 如果没有任何未提交的更新，没访问过任何storage或者没有状态见证，直接返回
 		if s.db.witness == nil || len(s.originStorage) == 0 {
 			return s.trie, nil
 		}
@@ -400,6 +405,8 @@ func (s *stateObject) updateTrie() (Trie, error) {
 	// Retrieve a pretecher populated trie, or fall back to the database. This will
 	// block until all prefetch tasks are done, which are needed for witnesses even
 	// for unmodified state objects.
+	// 尝试从预取器中取当前账户的Trie，如果取到了，直接使用，如果没取到，从数据库加载Trie
+	// prefetcher只是一个优化工具，有他就用他，没有就不用，不用也不影响数据管理，就是慢点儿
 	tr := s.getPrefetchedTrie()
 	if tr != nil {
 		// Prefetcher returned a live trie, swap it out for the current one
@@ -414,6 +421,7 @@ func (s *stateObject) updateTrie() (Trie, error) {
 		}
 	}
 	// Short circuit if nothing changed, don't bother with hashing anything
+	// Trie加载后，如果没有变更，则直接返回
 	if len(s.uncommittedStorage) == 0 {
 		return s.trie, nil
 	}
@@ -431,39 +439,56 @@ func (s *stateObject) updateTrie() (Trie, error) {
 		deletions []common.Hash
 		used      = make([]common.Hash, 0, len(s.uncommittedStorage))
 	)
+	// 开始处理更新
 	for key, origin := range s.uncommittedStorage {
 		// Skip noop changes, persist actual changes
+		// 通过uncommittedStorage把key的原始值拿到，通过pendingStorage把key的新值拿到
 		value, exist := s.pendingStorage[key]
+		// 如果原值等于新值，跳过，其实这种情况不会出现，因为在finalize的时候，如果新旧值相同的话，
+		// 那么就会把这个键值对在uncommittedStorage中删除，这里的代码可以看作是多重防护，这里也显示是Error
 		if value == origin {
 			log.Error("Storage update was noop", "address", s.address, "slot", key)
 			continue
 		}
+		// 如果一个元素存在于uncommittedStorage中，但是却不存在于pendingStorage中，是逻辑错误的，所以需要报错
+		// 进入uncommittedStorage是比较严格的，一些情况下，里面的元素会被删除，比如新旧值一样，但是
+		// pendingStorage是不轻易删除的，所以这种情况是逻辑错误的，需要报错
 		if !exist {
 			log.Error("Storage slot is not found in pending area", s.address, "slot", key)
 			continue
 		}
 		if (value != common.Hash{}) {
+			// 更新Trie，注意这是在内存中的Trie
 			if err := tr.UpdateStorage(s.address, key[:], common.TrimLeftZeroes(value[:])); err != nil {
 				s.db.setError(err)
 				return nil, err
 			}
+			// 更新统计
 			s.db.StorageUpdated.Add(1)
 		} else {
+			// 如果值是空值，那么就准备删除这个键值对
 			deletions = append(deletions, key)
 		}
 		// Cache the items for preloading
+		// 记录用过的key，之后传给预取器，让他加载好，为以后的交易提供便利
 		used = append(used, key) // Copy needed for closure
 	}
+	// 删除value为空的键值对
 	for _, key := range deletions {
 		if err := tr.DeleteStorage(s.address, key[:]); err != nil {
 			s.db.setError(err)
 			return nil, err
 		}
+		// 更新统计
 		s.db.StorageDeleted.Add(1)
 	}
 	if s.db.prefetcher != nil {
+		// 这一步是告诉prefetcher实际使用了哪些键值对，让他和提前预取的比较一下，
+		// 进而改进预取策略，这一步并不会把这些使用过的键值对加载到prefetcher中，
+		// 这些键值对已经更新到Trie上了
 		s.db.prefetcher.used(s.addrHash, s.data.Root, nil, used)
 	}
+	// 将所有变更写入Trie之后，清空uncommittedStorage
 	s.uncommittedStorage = make(Storage) // empties the commit markers
 	return tr, nil
 }
