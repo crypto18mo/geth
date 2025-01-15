@@ -88,7 +88,7 @@ type stateObject struct {
 	// boundary; however post the byzantium fork, the commit will only be performed
 	// at the end of block, this set essentially tracks all the modifications
 	// made within the block.
-	// 拜占庭升级之后，这个值记录区块内没有commit的storage存储变更
+	// 拜占庭升级之后，这个值记录区块内没有commit，但是被脏了的storage的原始值，注意是原始值
 	uncommittedStorage Storage
 
 	// Cache flags.
@@ -288,14 +288,18 @@ func (s *stateObject) GetCommittedState(key common.Hash) common.Hash {
 
 // SetState updates a value in account storage.
 // It returns the previous value
+// 将storage中的值更新，这里可以发现，这里的更新，只是更新了journal，和dirtyStorage，
+// 此时还并没有真正的对底层的数据库进行更新，只是把更新存在了journal和缓存中
 func (s *stateObject) SetState(key, value common.Hash) common.Hash {
 	// If the new value is the same as old, don't set. Otherwise, track only the
 	// dirty changes, supporting reverting all of it back to no change.
+	// 先看一下现在的值，如果要更新的值和现在的值一样，就不更新，直接返回
 	prev, origin := s.getState(key)
 	if prev == value {
 		return prev
 	}
 	// New value is different, update and journal the change
+	// 将journal更新一下
 	s.db.journal.storageChange(s.address, key, prev, origin)
 	s.setState(key, value, origin)
 	return prev
@@ -305,29 +309,49 @@ func (s *stateObject) SetState(key, value common.Hash) common.Hash {
 // removed if the value being set equals to the original value.
 func (s *stateObject) setState(key common.Hash, value common.Hash, origin common.Hash) {
 	// Storage slot is set back to its original value, undo the dirty marker
+	// 如果更新的值和区块原始值相同的话，那么直接把dirtyStorage中这个key给删掉，
+	// 就当作什么都每发生过，可能原始值是1，更新成2，又更新成1，那么此时，从修改的角度来说，
+	// 不管中间发生了什么，从原始值和最新值来说，是没有变化的，所以可以当作从没修改过
+	// 这里更新一下，这里未必一定是区块原始值，也有可能是被同一区块中前面的交易给修改了，
+	// 这个origin也可能是来自于pendingStorage，但是因为dirtyStorage之后也会添加到
+	// pendingStorage上去，当值一样的话，也没必要添加，所以这里可以删除
 	if value == origin {
 		delete(s.dirtyStorage, key)
 		return
 	}
+	// 将更新后的值保存在脏storage中，交易结束之后，脏storage中的键值对会添加到区块修改的
+	// 那个storage中，然后脏storage被清空，等待下一个交易
+	// 所以，所谓的更新，其实只是更新了journal和dirtyStorage，还没有更新到数据库
 	s.dirtyStorage[key] = value
 }
 
 // finalise moves all dirty storage slots into the pending area to be hashed or
 // committed later. It is invoked at the end of every transaction.
+// 在每个交易完成之后，这个方法会被调用，以管理变更，以及加载预取器等
 func (s *stateObject) finalise() {
+	// 先声明一个切片，用来保存一些被修改的slot，这些slot会被预取器加载，以加速后面交易的读取速度
 	slotsToPrefetch := make([]common.Hash, 0, len(s.dirtyStorage))
+	// 开始对脏storage中的每个键值对进行处理
 	for key, value := range s.dirtyStorage {
 		if origin, exist := s.uncommittedStorage[key]; exist && origin == value {
 			// The slot is reverted to its original value, delete the entry
 			// to avoid thrashing the data structures.
+			// 如果修改来，修改去，又改成原始值，那么就当作无事发生，和setState的处理思路一样
+			// 注意，uncommittedStorage记录的是原始值
 			delete(s.uncommittedStorage, key)
 		} else if exist {
 			// The slot is modified to another value and the slot has been
 			// tracked for commit, do nothing here.
+			// 既然是存在，那么这个key一定被修改过，所以被记录到了uncommittedStorage中
+			// 此时，uncommittedStorage中这个key的origin值已经被记录过了，所以不用做什么
 		} else {
 			// The slot is different from its original value and hasn't been
 			// tracked for commit yet.
+			// 第一次修改，先把原始值记录到uncommittedStorage中，
+			// 一定不是来自于pendingStorage，因为只有修改过的才pending，一修改的话，
+			// 一定会在uncommittedStorage保存原始值，这里的exist就一定是true
 			s.uncommittedStorage[key] = s.GetCommittedState(key)
+			// 将slot的key更新到slotsToPrefetch上去，之后根据这个去预取
 			slotsToPrefetch = append(slotsToPrefetch, key) // Copy needed for closure
 		}
 		// Aggregate the dirty storage slots into the pending area. It might
@@ -336,19 +360,23 @@ func (s *stateObject) finalise() {
 		// modified back in tx_b). We can't blindly remove it from pending
 		// map as the dirty slot might have been committed already (before the
 		// byzantium fork) and entry is necessary to modify the value back.
+		// 将脏storage中的键值对赋值到pendingStorage中
 		s.pendingStorage[key] = value
 	}
+	// 启动预取器，将slotsToPrefetch中的slot都异步预取到内存中，加速后面交易的读取速度
 	if s.db.prefetcher != nil && len(slotsToPrefetch) > 0 && s.data.Root != types.EmptyRootHash {
 		if err := s.db.prefetcher.prefetch(s.addrHash, s.data.Root, s.address, nil, slotsToPrefetch, false); err != nil {
 			log.Error("Failed to prefetch slots", "addr", s.address, "slots", len(slotsToPrefetch), "err", err)
 		}
 	}
+	// 清空脏storage
 	if len(s.dirtyStorage) > 0 {
 		s.dirtyStorage = make(Storage)
 	}
 	// Revoke the flag at the end of the transaction. It finalizes the status
 	// of the newly-created object as it's no longer eligible for self-destruct
 	// by EIP-6780. For non-newly-created objects, it's a no-op.
+	// 将新合约标签置为false，防止之后合约再自毁，标记为false之后，合约无法自毁
 	s.newContract = false
 }
 
