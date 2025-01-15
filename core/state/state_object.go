@@ -189,6 +189,11 @@ func (s *stateObject) getTrie() (Trie, error) {
 // prefetcher是在刚开始处理区块的时候，将这些Trie加载到内存中，和数据库中的Trie是数据隔离的，
 // 所以使用他可能造成的问题是有可能得不到最新的Trie数据，prefetcher只能代表区块一开始的时候
 // 的数据，但由于他是在内存中，所以相较于从硬盘中去取最新的Trie，速度上要快，但数据可能滞后
+// 这里做一下更新，就是这个预取的工作其实在交易进行中的时候也会去做的，比如调用GetCommittedState
+// 的时候，这种在交易中的调用是为了同一区块中之后的交易可以在访问相同地址的相同slot的时候，可以
+// 从内存中直接读取，以提高性能。而且，数据一致性是有保证的，当prefetcher向内存中加载数据的时候，
+// 是异步加载，不阻塞主线程，但是在加载未完成的时候，是不会把数据向外提供的，所以prefetcher不会
+// 提供过期数据，数据的正确性是有保证的
 func (s *stateObject) getPrefetchedTrie() Trie {
 	// If there's nothing to meaningfully return, let the user figure it out by
 	// pulling the trie from disk.
@@ -200,6 +205,7 @@ func (s *stateObject) getPrefetchedTrie() Trie {
 }
 
 // GetState retrieves a value associated with the given storage key.
+// 从账户的storage中通过key读取相应的value，读取过程是分几个层次的，优先读取最新数据
 func (s *stateObject) GetState(key common.Hash) common.Hash {
 	value, _ := s.getState(key)
 	return value
@@ -208,11 +214,16 @@ func (s *stateObject) GetState(key common.Hash) common.Hash {
 // getState retrieves a value associated with the given storage key, along with
 // its original value.
 func (s *stateObject) getState(key common.Hash) (common.Hash, common.Hash) {
+	// 获取已经提交的值
 	origin := s.GetCommittedState(key)
+	// 获取未提交变更的值，只要dirtyStorage里面有值，那一定是还未commit的，就是最新的
+	// 在Go语言中，访问map会返回两个变量，第一个是值，第二个是bool，表示key是否存在
 	value, dirty := s.dirtyStorage[key]
 	if dirty {
+		// 如果有未提交的值，优先返回未提交的值，也就是最新的值
 		return value, origin
 	}
+	// 返回原始值
 	return origin, origin
 }
 
@@ -220,38 +231,57 @@ func (s *stateObject) getState(key common.Hash) (common.Hash, common.Hash) {
 // without any mutations caused in the current execution.
 func (s *stateObject) GetCommittedState(key common.Hash) common.Hash {
 	// If we have a pending write or clean cached, return that
+	// 先看一下是否在区块级别未提交的变更中，如果有，直接返回
 	if value, pending := s.pendingStorage[key]; pending {
 		return value
 	}
+	// 如果在已访问的变更中，如果有，直接返回
 	if value, cached := s.originStorage[key]; cached {
 		return value
 	}
+
 	// If the object was destructed in *this* block (and potentially resurrected),
 	// the storage has been cleared out, and we should *not* consult the previous
 	// database about any storage values. The only possible alternatives are:
 	//   1) resurrect happened, and new slot values were set -- those should
 	//      have been handles via pendingStorage above.
 	//   2) we don't have new values, and can deliver empty response back
+	// 如果当前的账户已经被放入临时垃圾箱，等待被清理的话，那么此时，就应该直接返回空值，
+	// 虽然此时由于还未commit，在状态树中，还是可以查到值的，但是基于逻辑，既然是要被删除
+	// 的账号，就不应该再返回值了，所以返回空值
 	if _, destructed := s.db.stateObjectsDestruct[s.address]; destructed {
 		s.originStorage[key] = common.Hash{} // track the empty slot as origin value
 		return common.Hash{}
 	}
+
+	// 以上都是为了性能，先从内存里面找，找不到的话，接下来就到数据库中去找
+	// 更新计数器，用于stateDB的统计
 	s.db.StorageLoaded++
 
+	// 计时，用于性能统计
 	start := time.Now()
+	// 这一步就是读取数据库取值
+	// 这里拓展一下Go语言的接口嵌套，也就是接口里面还有接口，此时父接口是自动拥有子接口里面的
+	// 所有方法的，所以在这里，Reader接口可以直接调用他的子接口StateReader中的Storage方法
 	value, err := s.db.reader.Storage(s.address, key)
 	if err != nil {
 		s.db.setError(err)
 		return common.Hash{}
 	}
+	// 将访问数据库花的时间更新到StateDB实例上，用于性能统计
 	s.db.StorageReads += time.Since(start)
 
 	// Schedule the resolved storage slots for prefetching if it's enabled.
+	// 如果stateDB启用了预取器，那么就把刚才取到的值存入预取器中，这样下次再访问这个key的时候，会从
+	// 内存中取对应的值，更快速
+	// 这里注意一下，就是这个预取的行为是为了区块中之后的交易可以快速取同样地址，同样key的时候才存的，
+	// 而不是为了当前的交易，当前的交易中的storage已经由originStorage等几个storage管理起来了
 	if s.db.prefetcher != nil && s.data.Root != types.EmptyRootHash {
 		if err = s.db.prefetcher.prefetch(s.addrHash, s.origin.Root, s.address, nil, []common.Hash{key}, true); err != nil {
 			log.Error("Failed to prefetch storage slot", "addr", s.address, "key", key, "err", err)
 		}
 	}
+	// 将刚取到的key，value存入到访问过的storage中
 	s.originStorage[key] = value
 	return value
 }
