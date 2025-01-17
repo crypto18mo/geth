@@ -719,6 +719,9 @@ func (s *StateDB) GetTransientState(addr common.Address, key common.Hash) common
 //
 
 // updateStateObject writes the given object to the trie.
+// 将账户更新到在内存中的trie中
+// 其实账户自己的state_object类型也会更新自己，是更新自己的存储树和代码
+// 但是这里更新的是账户的基本内容，余额，Nonce这些
 func (s *StateDB) updateStateObject(obj *stateObject) {
 	// Encode the account and update the account trie
 	addr := obj.Address()
@@ -731,6 +734,7 @@ func (s *StateDB) updateStateObject(obj *stateObject) {
 }
 
 // deleteStateObject removes the given object from the state trie.
+// 删除在内存中的trie中的账户
 func (s *StateDB) deleteStateObject(addr common.Address) {
 	if err := s.trie.DeleteAccount(addr); err != nil {
 		s.setError(fmt.Errorf("deleteStateObject (%x) error: %v", addr[:], err))
@@ -783,11 +787,13 @@ func (s *StateDB) getStateObject(addr common.Address) *stateObject {
 	return obj
 }
 
+// 将一个stateObject存入到stateDB的map中
 func (s *StateDB) setStateObject(object *stateObject) {
 	s.stateObjects[object.Address()] = object
 }
 
 // getOrNewStateObject retrieves a state object or create a new state object if nil.
+// 根据指定地址返回其对应的stateObject，如果返回为nil，则新建一个
 func (s *StateDB) getOrNewStateObject(addr common.Address) *stateObject {
 	obj := s.getStateObject(addr)
 	if obj == nil {
@@ -818,6 +824,7 @@ func (s *StateDB) CreateAccount(addr common.Address) {
 // state due to funds sent beforehand.
 // This operation sets the 'newContract'-flag, which is required in order to
 // correctly handle EIP-6780 'delete-in-same-transaction' logic.
+// 将一个地址标记为newContract，用于EIP6780中，关于只有新合约才可以自毁的逻辑
 func (s *StateDB) CreateContract(addr common.Address) {
 	obj := s.getStateObject(addr)
 	if !obj.newContract {
@@ -828,8 +835,11 @@ func (s *StateDB) CreateContract(addr common.Address) {
 
 // Copy creates a deep, independent copy of the state.
 // Snapshots of the copied state cannot be applied to the copy.
+// 深拷贝一个stateDB
 func (s *StateDB) Copy() *StateDB {
 	// Copy all the basic fields, initialize the memory ones
+	// 这里传入的参数是s.originalRoot，这是因为当前的s使用的状态树的根哈希
+	// 就是s.originalRoot，确保复制的和原始的使用的相同版本的状态数据
 	reader, _ := s.db.Reader(s.originalRoot) // impossible to fail
 	state := &StateDB{
 		db:                   s.db,
@@ -888,16 +898,19 @@ func (s *StateDB) Copy() *StateDB {
 }
 
 // Snapshot returns an identifier for the current revision of the state.
+// 返回当前的快照id
 func (s *StateDB) Snapshot() int {
 	return s.journal.snapshot()
 }
 
 // RevertToSnapshot reverts all state changes made since the given revision.
+// 回滚到指定的快照处
 func (s *StateDB) RevertToSnapshot(revid int) {
 	s.journal.revertToSnapshot(revid, s)
 }
 
 // GetRefund returns the current value of the refund counter.
+// 获取refund值
 func (s *StateDB) GetRefund() uint64 {
 	return s.refund
 }
