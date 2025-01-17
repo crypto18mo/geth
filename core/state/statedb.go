@@ -152,7 +152,7 @@ type StateDB struct {
 	dbErr error
 
 	// The refund counter, also used by state transitioning.
-	// 记录要退还的Gas数量
+	// 记录要退还的Gas数量，初始值是0
 	refund uint64
 
 	// The tx context and all occurred logs in the scope of transaction.
@@ -166,7 +166,7 @@ type StateDB struct {
 	// 这个方法返回的数据中就包括这些logs，一些开发者就根据这些logs来判断链上
 	// 都发生了什么
 	logs map[common.Hash][]*types.Log
-	// 日志大小
+	// 日志的数量
 	logSize uint
 
 	// Preimages occurred seen by VM in the scope of block.
@@ -265,11 +265,17 @@ type StateDB struct {
 // 使得可以根据不同的根哈希恢复出不同状态的状态树
 // 以太坊处于存储空间和功能性的考量，会有不同类型geth节点，一些节点会删除以前的一些区块数据以节省空间，
 // 删除的数据其实就是在数据库中以前区块中指向的那些旧的节点
+
+// 回到这个New方法，这个New方法，我的理解就是读取某一个区块高度的状态，这个stateDB就是这个状态的表达，
+// 然后基于这个状态，EVM开始处理新区块中的交易，这期间EVM会对stateDB进行读写操作，
+// 处理之后的变更也有这个stateDB来统一处理，更新底层的状态树和数据库，提交到新的区块中
 func New(root common.Hash, db Database) (*StateDB, error) {
+	// 从数据库返回Trie
 	tr, err := db.OpenTrie(root)
 	if err != nil {
 		return nil, err
 	}
+	// 读数据库中账户的实例
 	reader, err := db.Reader(root)
 	if err != nil {
 		return nil, err
@@ -297,6 +303,7 @@ func New(root common.Hash, db Database) (*StateDB, error) {
 // StartPrefetcher initializes a new trie prefetcher to pull in nodes from the
 // state trie concurrently while the state is mutated so that when we reach the
 // commit phase, most of the needed data is already hot.
+// 加载预取器
 func (s *StateDB) StartPrefetcher(namespace string, witness *stateless.Witness) {
 	// Terminate any previously running prefetcher
 	s.StopPrefetcher()
@@ -321,6 +328,7 @@ func (s *StateDB) StartPrefetcher(namespace string, witness *stateless.Witness) 
 
 // StopPrefetcher terminates a running prefetcher and reports any leftover stats
 // from the gathered metrics.
+// 停止预取器
 func (s *StateDB) StopPrefetcher() {
 	if s.prefetcher != nil {
 		s.prefetcher.terminate(false)
@@ -330,6 +338,7 @@ func (s *StateDB) StopPrefetcher() {
 }
 
 // setError remembers the first non-nil error it is called with.
+// 存数据库报错
 func (s *StateDB) setError(err error) {
 	if s.dbErr == nil {
 		s.dbErr = err
@@ -337,10 +346,12 @@ func (s *StateDB) setError(err error) {
 }
 
 // Error returns the memorized database failure occurred earlier.
+// 读取数据库报错
 func (s *StateDB) Error() error {
 	return s.dbErr
 }
 
+// 添加log
 func (s *StateDB) AddLog(log *types.Log) {
 	s.journal.logChange(s.thash)
 
@@ -353,6 +364,8 @@ func (s *StateDB) AddLog(log *types.Log) {
 
 // GetLogs returns the logs matching the specified transaction hash, and annotates
 // them with the given blockNumber and blockHash.
+// 根据交易哈希，返回该交易中的Logs，同时为Log添加区块高度和区块哈希
+// 这个方法是在区块打包之后才被调用的，一些RPC的方法会调用，比如eth_getLogs
 func (s *StateDB) GetLogs(hash common.Hash, blockNumber uint64, blockHash common.Hash) []*types.Log {
 	logs := s.logs[hash]
 	for _, l := range logs {
@@ -362,6 +375,7 @@ func (s *StateDB) GetLogs(hash common.Hash, blockNumber uint64, blockHash common
 	return logs
 }
 
+// 返回区块内的所有日志
 func (s *StateDB) Logs() []*types.Log {
 	var logs []*types.Log
 	for _, lgs := range s.logs {
@@ -371,6 +385,7 @@ func (s *StateDB) Logs() []*types.Log {
 }
 
 // AddPreimage records a SHA3 preimage seen by the VM.
+// 向preimages中添加原始数据和其哈希值，用于反查
 func (s *StateDB) AddPreimage(hash common.Hash, preimage []byte) {
 	if _, ok := s.preimages[hash]; !ok {
 		s.preimages[hash] = slices.Clone(preimage)
@@ -378,11 +393,14 @@ func (s *StateDB) AddPreimage(hash common.Hash, preimage []byte) {
 }
 
 // Preimages returns a list of SHA3 preimages that have been submitted.
+// 读取preimages
 func (s *StateDB) Preimages() map[common.Hash][]byte {
 	return s.preimages
 }
 
 // AddRefund adds gas to the refund counter
+// 增加退款，EVM在执行一些操作的时候，会增加gas返还，比如将一个slot设置为0，
+// 这是鼓励节约存储空间
 func (s *StateDB) AddRefund(gas uint64) {
 	s.journal.refundChange(s.refund)
 	s.refund += gas
@@ -390,6 +408,8 @@ func (s *StateDB) AddRefund(gas uint64) {
 
 // SubRefund removes gas from the refund counter.
 // This method will panic if the refund counter goes below zero
+// 减少退款，如果回滚的话，那么就需要把增加的退款再减下去，
+// 同时，也为手动调节Refund提供了方法
 func (s *StateDB) SubRefund(gas uint64) {
 	s.journal.refundChange(s.refund)
 	if gas > s.refund {
@@ -400,6 +420,15 @@ func (s *StateDB) SubRefund(gas uint64) {
 
 // Exist reports whether the given account address exists in the state.
 // Notably this also returns true for self-destructed accounts.
+// 查看指定地址是否存在于stateDB中
+// TODO 这里有一个代码和注释冲突的地方，在代码上，如果一个账户进入自毁map，
+// 那么就应该返回nil，getStateObject中的代码如下：
+//
+//	if _, ok := s.stateObjectsDestruct[addr]; ok {
+//		return nil
+//	}
+//
+// 但是在这里的注释，说的却是自毁账户也应该返回true
 func (s *StateDB) Exist(addr common.Address) bool {
 	return s.getStateObject(addr) != nil
 }
@@ -675,23 +704,29 @@ func (s *StateDB) deleteStateObject(addr common.Address) {
 
 // getStateObject retrieves a state object given by the address, returning nil if
 // the object is not found or was deleted in this execution context.
+// 根据指定地址，从stateDB中获取对应的stateObject
 func (s *StateDB) getStateObject(addr common.Address) *stateObject {
 	// Prefer live objects if any is available
+	// 先从map中找，如果有，直接返回
 	if obj := s.stateObjects[addr]; obj != nil {
 		return obj
 	}
 	// Short circuit if the account is already destructed in this block.
+	// 再去待清理垃圾箱里找一下，如果有，返回nil
 	if _, ok := s.stateObjectsDestruct[addr]; ok {
 		return nil
 	}
+	// 更新统计值
 	s.AccountLoaded++
 
 	start := time.Now()
+	// 访问数据库，获得指定地址对应的StateAccount，主外的类型
 	acct, err := s.reader.Account(addr)
 	if err != nil {
 		s.setError(fmt.Errorf("getStateObject (%x) error: %w", addr.Bytes(), err))
 		return nil
 	}
+	// 更新统计
 	s.AccountReads += time.Since(start)
 
 	// Short circuit if the account is not found
@@ -699,12 +734,14 @@ func (s *StateDB) getStateObject(addr common.Address) *stateObject {
 		return nil
 	}
 	// Schedule the resolved account for prefetching if it's enabled.
+	// 让预取器加载这个地址的相关trie节点
 	if s.prefetcher != nil {
 		if err = s.prefetcher.prefetch(common.Hash{}, s.originalRoot, common.Address{}, []common.Address{addr}, nil, true); err != nil {
 			log.Error("Failed to prefetch account", "addr", addr, "err", err)
 		}
 	}
 	// Insert into the live set
+	// 根据主外的结构体，创建一个主内的结构体，再加入到stateDB中
 	obj := newObject(s, addr, acct)
 	s.setStateObject(obj)
 	s.AccountLoaded++
@@ -1208,8 +1245,10 @@ func (s *StateDB) GetTrie() Trie {
 
 // commit gathers the state mutations accumulated along with the associated
 // trie changes, resetting all internal flags with the new state as the base.
+// 将所有状态变更都提交到状态树和底层数据库中，这是动真格的要往硬盘存了
 func (s *StateDB) commit(deleteEmptyObjects bool) (*stateUpdate, error) {
 	// Short circuit in case any database failure occurred earlier.
+	// 如果执行过程中出现错误，则终止提交
 	if s.dbErr != nil {
 		return nil, fmt.Errorf("commit aborted due to earlier error: %v", s.dbErr)
 	}
