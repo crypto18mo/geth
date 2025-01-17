@@ -421,7 +421,7 @@ func (s *StateDB) SubRefund(gas uint64) {
 // Exist reports whether the given account address exists in the state.
 // Notably this also returns true for self-destructed accounts.
 // 查看指定地址是否存在于stateDB中
-// TODO 这里有一个代码和注释冲突的地方，在代码上，如果一个账户进入自毁map，
+// 这里有一个代码和注释冲突的地方，在代码上，如果一个账户进入自毁map，
 // 那么就应该返回nil，getStateObject中的代码如下：
 //
 //	if _, ok := s.stateObjectsDestruct[addr]; ok {
@@ -429,18 +429,22 @@ func (s *StateDB) SubRefund(gas uint64) {
 //	}
 //
 // 但是在这里的注释，说的却是自毁账户也应该返回true
+// 这里问了一下以太坊的开发，但是有两个人回答的也不是很统一，不过代码和注释都不需要修改，
+// 所以逻辑还根据代码来就可以了
 func (s *StateDB) Exist(addr common.Address) bool {
 	return s.getStateObject(addr) != nil
 }
 
 // Empty returns whether the state object is either non-existent
 // or empty according to the EIP161 specification (balance = nonce = code = 0)
+// 检查指定地址的状态体是否不存在，或者为空
 func (s *StateDB) Empty(addr common.Address) bool {
 	so := s.getStateObject(addr)
 	return so == nil || so.empty()
 }
 
 // GetBalance retrieves the balance from the given address or 0 if object not found
+// 获得指定地址的balance，如果账户不存在，就返回U2560类型的零值，这个类型的0比较省内存
 func (s *StateDB) GetBalance(addr common.Address) *uint256.Int {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -450,6 +454,7 @@ func (s *StateDB) GetBalance(addr common.Address) *uint256.Int {
 }
 
 // GetNonce retrieves the nonce from the given address or 0 if object not found
+// 获得指定账户的Nonce值，不存在的账户返回0
 func (s *StateDB) GetNonce(addr common.Address) uint64 {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -461,6 +466,7 @@ func (s *StateDB) GetNonce(addr common.Address) uint64 {
 
 // GetStorageRoot retrieves the storage root from the given address or empty
 // if object not found.
+// 获得指定账户的存储树根哈希
 func (s *StateDB) GetStorageRoot(addr common.Address) common.Hash {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -470,13 +476,17 @@ func (s *StateDB) GetStorageRoot(addr common.Address) common.Hash {
 }
 
 // TxIndex returns the current transaction index set by SetTxContext.
+// 返回当前的交易序号，这个序号是这个交易在区块中的交易序号
 func (s *StateDB) TxIndex() int {
 	return s.txIndex
 }
 
+// 返回指定账户的合约代码
 func (s *StateDB) GetCode(addr common.Address) []byte {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
+		// 如果stateDB正在收集访问证明，那么witness不为nil，
+		// 那么就要把代码添加到witness中，这个和stateless有关系
 		if s.witness != nil {
 			s.witness.AddCode(stateObject.Code())
 		}
@@ -485,6 +495,7 @@ func (s *StateDB) GetCode(addr common.Address) []byte {
 	return nil
 }
 
+// 返回指定账户的合约代码的大小
 func (s *StateDB) GetCodeSize(addr common.Address) int {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -496,6 +507,7 @@ func (s *StateDB) GetCodeSize(addr common.Address) int {
 	return 0
 }
 
+// 返回指定账户的代码哈希
 func (s *StateDB) GetCodeHash(addr common.Address) common.Hash {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -505,6 +517,8 @@ func (s *StateDB) GetCodeHash(addr common.Address) common.Hash {
 }
 
 // GetState retrieves the value associated with the specific key.
+// 返回指定账户的storage中指定的slot中的值
+// RPC的eth_getStorageAt方法，就是通过这个方法获得的值
 func (s *StateDB) GetState(addr common.Address, hash common.Hash) common.Hash {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -515,6 +529,8 @@ func (s *StateDB) GetState(addr common.Address, hash common.Hash) common.Hash {
 
 // GetCommittedState retrieves the value associated with the specific key
 // without any mutations caused in the current execution.
+// 获得还未经过当前交易修改过的指定地址的指定slot的值，注意是未经过当前交易修改过的
+// 在GetCommittedState方法中，也会返回pending状态的，也就是同一区块中之前交易修改过的值
 func (s *StateDB) GetCommittedState(addr common.Address, hash common.Hash) common.Hash {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -524,10 +540,12 @@ func (s *StateDB) GetCommittedState(addr common.Address, hash common.Hash) commo
 }
 
 // Database retrieves the low level database supporting the lower level trie ops.
+// 返回底层数据库
 func (s *StateDB) Database() Database {
 	return s.db
 }
 
+// 查看指定账户是否自毁了
 func (s *StateDB) HasSelfDestructed(addr common.Address) bool {
 	stateObject := s.getStateObject(addr)
 	if stateObject != nil {
@@ -541,6 +559,7 @@ func (s *StateDB) HasSelfDestructed(addr common.Address) bool {
  */
 
 // AddBalance adds amount to the account associated with addr.
+// 向指定账户增加balance
 func (s *StateDB) AddBalance(addr common.Address, amount *uint256.Int, reason tracing.BalanceChangeReason) uint256.Int {
 	stateObject := s.getOrNewStateObject(addr)
 	if stateObject == nil {
@@ -550,6 +569,7 @@ func (s *StateDB) AddBalance(addr common.Address, amount *uint256.Int, reason tr
 }
 
 // SubBalance subtracts amount from the account associated with addr.
+// 减少指定账户的balance
 func (s *StateDB) SubBalance(addr common.Address, amount *uint256.Int, reason tracing.BalanceChangeReason) uint256.Int {
 	stateObject := s.getOrNewStateObject(addr)
 	if stateObject == nil {
@@ -561,6 +581,7 @@ func (s *StateDB) SubBalance(addr common.Address, amount *uint256.Int, reason tr
 	return stateObject.SetBalance(new(uint256.Int).Sub(stateObject.Balance(), amount))
 }
 
+// 设置指定账户的balance
 func (s *StateDB) SetBalance(addr common.Address, amount *uint256.Int, reason tracing.BalanceChangeReason) {
 	stateObject := s.getOrNewStateObject(addr)
 	if stateObject != nil {
@@ -568,6 +589,7 @@ func (s *StateDB) SetBalance(addr common.Address, amount *uint256.Int, reason tr
 	}
 }
 
+// 设置指定账户的Nonce
 func (s *StateDB) SetNonce(addr common.Address, nonce uint64) {
 	stateObject := s.getOrNewStateObject(addr)
 	if stateObject != nil {
@@ -575,6 +597,7 @@ func (s *StateDB) SetNonce(addr common.Address, nonce uint64) {
 	}
 }
 
+// 设置指定账户的合约代码
 func (s *StateDB) SetCode(addr common.Address, code []byte) (prev []byte) {
 	stateObject := s.getOrNewStateObject(addr)
 	if stateObject != nil {
@@ -583,6 +606,7 @@ func (s *StateDB) SetCode(addr common.Address, code []byte) (prev []byte) {
 	return nil
 }
 
+// 设置指定账户的指定slot的值
 func (s *StateDB) SetState(addr common.Address, key, value common.Hash) common.Hash {
 	if stateObject := s.getOrNewStateObject(addr); stateObject != nil {
 		return stateObject.SetState(key, value)
@@ -593,6 +617,7 @@ func (s *StateDB) SetState(addr common.Address, key, value common.Hash) common.H
 // SetStorage replaces the entire storage for the specified account with given
 // storage. This function should only be used for debugging and the mutations
 // must be discarded afterwards.
+// 将指定账户的整个存储树重新设置，仅作为debug使用
 func (s *StateDB) SetStorage(addr common.Address, storage map[common.Hash]common.Hash) {
 	// SetStorage needs to wipe the existing storage. We achieve this by marking
 	// the account as self-destructed in this block. The effect is that storage
@@ -624,6 +649,13 @@ func (s *StateDB) SetStorage(addr common.Address, storage map[common.Hash]common
 //
 // The account's state object is still available until the state is committed,
 // getStateObject will return a non-nil account after SelfDestruct.
+// 将指定的账户自毁，同时返回账户中持有的ETH
+// 这里思考一个问题，在stateDB对象中，还有一个叫做stateObjectsDestruct的map，
+// 为什么合约自毁之后，账户不进入到这个map中？
+// 这是为了账户自毁在真正commit之前可以，还可以访问这个账户，如果进入到这个map中，
+// 那么通过getStateObject就取不到了，同时也避免了同一区块中同一账户可能的多次销毁，
+// 所以只是在账户的stateObject上把自毁的字段改了。在处理完一个区块的所有交易之后，
+// 在Finalise和Commit阶段，才会遍历相关的账户，将标记为销毁的账户放入到这个map中
 func (s *StateDB) SelfDestruct(addr common.Address) uint256.Int {
 	stateObject := s.getStateObject(addr)
 	var prevBalance uint256.Int
@@ -645,6 +677,7 @@ func (s *StateDB) SelfDestruct(addr common.Address) uint256.Int {
 	return prevBalance
 }
 
+// EIP6780对于合约自毁有了新的要求，只有新合约才能自毁
 func (s *StateDB) SelfDestruct6780(addr common.Address) (uint256.Int, bool) {
 	stateObject := s.getStateObject(addr)
 	if stateObject == nil {
@@ -659,6 +692,7 @@ func (s *StateDB) SelfDestruct6780(addr common.Address) (uint256.Int, bool) {
 // SetTransientState sets transient storage for a given account. It
 // adds the change to the journal so that it can be rolled back
 // to its previous value if there is a revert.
+// 设置临时存储树中指定地址地址slot的值
 func (s *StateDB) SetTransientState(addr common.Address, key, value common.Hash) {
 	prev := s.GetTransientState(addr, key)
 	if prev == value {
@@ -675,6 +709,7 @@ func (s *StateDB) setTransientState(addr common.Address, key, value common.Hash)
 }
 
 // GetTransientState gets transient storage for a given account.
+// 获取临时存储树中指定地址指定slot的值
 func (s *StateDB) GetTransientState(addr common.Address, key common.Hash) common.Hash {
 	return s.transientStorage.Get(addr, key)
 }
