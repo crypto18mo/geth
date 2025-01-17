@@ -542,14 +542,20 @@ func (s *stateObject) commitStorage(op *accountUpdate) {
 		// 这是关键的一步，就是向这个op实例中保存键值对，而保存的键就是key的哈希值，
 		// 而值是value被RLP编码之后的值，这里说明了storage是如何保存键值对的
 		op.storages[hash] = encode(val)
-		if op.storagesOrigin == nil {
-			op.storagesOrigin = make(map[common.Hash][]byte)
+
+		if op.storagesOriginByKey == nil {
+			op.storagesOriginByKey = make(map[common.Hash][]byte)
 		}
 		// op.storagesOrigin保存的键还是这个key的哈希值，但是值是这个键的原始值的RLP格式，
 		// 也就是说op.storages存新值，op.storagesOrigin存原始值，通过这样的方式，
 		// 将当前的stateObject实例中关于storage的变更，从stateObject复制到了accountUpdate
 		// 实例中了，我觉得这是为了之后释放这个stateObject，给下一个账户使用做准备
-		op.storagesOrigin[hash] = encode(s.originStorage[key])
+		if op.storagesOriginByHash == nil {
+			op.storagesOriginByHash = make(map[common.Hash][]byte)
+		}
+		origin := encode(s.originStorage[key])
+		op.storagesOriginByKey[key] = origin
+		op.storagesOriginByHash[hash] = origin
 
 		// Overwrite the clean value of storage slots
 		// 将originStorage，也就是原始值修改成新值，也就是从现在开始，新值就成为原始值了
