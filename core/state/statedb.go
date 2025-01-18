@@ -62,6 +62,7 @@ func (m *mutation) copy() *mutation {
 	return &mutation{typ: m.typ, applied: m.applied}
 }
 
+// 删除类型的变更
 func (m *mutation) isDelete() bool {
 	return m.typ == deletion
 }
@@ -918,8 +919,12 @@ func (s *StateDB) GetRefund() uint64 {
 // Finalise finalises the state by removing the destructed objects and clears
 // the journal as well as the refunds. Finalise, however, will not push any updates
 // into the tries just yet. Only IntermediateRoot or Commit will do that.
+// 当区块中所有的交易都被执行完之后，调用此方法来管理整个区块产生的变更
+// 参数是设置是否删除空账户
 func (s *StateDB) Finalise(deleteEmptyObjects bool) {
+	// 为预取器声明一个切片
 	addressesToPrefetch := make([]common.Address, 0, len(s.journal.dirties))
+	// 遍历所有被修改或者访问的地址
 	for addr := range s.journal.dirties {
 		obj, exist := s.stateObjects[addr]
 		if !exist {
@@ -931,7 +936,10 @@ func (s *StateDB) Finalise(deleteEmptyObjects bool) {
 			// Thus, we can safely ignore it here
 			continue
 		}
+		// 如果账户标记为自毁，或者空账户且允许被删除的话，就标记删除此账户
 		if obj.selfDestructed || (deleteEmptyObjects && obj.empty()) {
+			// 删除的流程为从stateObjects中删除地址，在mutation中记录删除动作
+			// 再在stateObjectsDestruct中加入被删除的地址
 			delete(s.stateObjects, obj.address)
 			s.markDelete(addr)
 			// We need to maintain account deletions explicitly (will remain
@@ -941,7 +949,9 @@ func (s *StateDB) Finalise(deleteEmptyObjects bool) {
 				s.stateObjectsDestruct[obj.address] = obj
 			}
 		} else {
+			// 对于非被删除的账户，调用账户自己的finalise方法
 			obj.finalise()
+			// 在mutation中记录账户更新操作
 			s.markUpdate(addr)
 		}
 		// At this point, also ship the address off to the precacher. The precacher
@@ -949,24 +959,29 @@ func (s *StateDB) Finalise(deleteEmptyObjects bool) {
 		// the commit-phase will be a lot faster
 		addressesToPrefetch = append(addressesToPrefetch, addr) // Copy needed for closure
 	}
+	// 加载预取器
 	if s.prefetcher != nil && len(addressesToPrefetch) > 0 {
 		if err := s.prefetcher.prefetch(common.Hash{}, s.originalRoot, common.Address{}, addressesToPrefetch, nil, false); err != nil {
 			log.Error("Failed to prefetch addresses", "addresses", len(addressesToPrefetch), "err", err)
 		}
 	}
 	// Invalidate journal because reverting across transactions is not allowed.
+	// 将journal和refund都重置
 	s.clearJournalAndRefund()
 }
 
 // IntermediateRoot computes the current root hash of the state trie.
 // It is called in between transactions to get the root hash that
 // goes into transaction receipts.
+// 在交易中间的时候，计算出当前状态树的根哈希
 func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 	// Finalise all the dirty storage states and write them into the tries
+	// 将所有的变更都更新到状态树
 	s.Finalise(deleteEmptyObjects)
 
 	// If there was a trie prefetcher operating, terminate it async so that the
 	// individual storage tries can be updated as soon as the disk load finishes.
+	// 将预取器停止，并且把统计数据报告给预取器
 	if s.prefetcher != nil {
 		s.prefetcher.terminate(true)
 		defer func() {
@@ -978,9 +993,11 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 	// method will internally call a blocking trie fetch from the prefetcher,
 	// so there's no need to explicitly wait for the prefetchers to finish.
 	var (
-		start   = time.Now()
+		start = time.Now()
+		// Go语言的多线程技术
 		workers errgroup.Group
 	)
+	// Verkle树暂时不支持多线程
 	if s.db.TrieDB().IsVerkle() {
 		// Whilst MPT storage tries are independent, Verkle has one single trie
 		// for all the accounts and all the storage slots merged together. The
@@ -989,11 +1006,15 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 		// later time.
 		workers.SetLimit(1)
 	}
+	// 变更所有账户的变更记录
 	for addr, op := range s.mutations {
+		// 如果变更已经被更新了，或者是一个删除操作，则跳过
 		if op.applied || op.isDelete() {
 			continue
 		}
 		obj := s.stateObjects[addr] // closure for the task runner below
+		// Go方法是单独起一个线程去处理任务，这里每一个更新的操作只是更新自己的
+		// 存储树，所以互不影响，可以多线程一起处理以提高性能
 		workers.Go(func() error {
 			if s.db.TrieDB().IsVerkle() {
 				obj.updateTrie()
@@ -1012,6 +1033,7 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 	// If witness building is enabled, gather all the read-only accesses.
 	// Skip witness collection in Verkle mode, they will be gathered
 	// together at the end.
+	// 这是收集见证数据的
 	if s.witness != nil && !s.db.TrieDB().IsVerkle() {
 		// Pull in anything that has been accessed before destruction
 		for _, obj := range s.stateObjectsDestruct {
@@ -1042,7 +1064,9 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 			}
 		}
 	}
+	// 等待所有的线程返回结果，再继续向下执行，这和Java一样
 	workers.Wait()
+	// 统计耗时数据
 	s.StorageUpdates += time.Since(start)
 
 	// Now we're about to start to write changes to the trie. The trie is so far
@@ -1057,6 +1081,7 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 		if trie := s.prefetcher.trie(common.Hash{}, s.originalRoot); trie == nil {
 			log.Error("Failed to retrieve account pre-fetcher trie")
 		} else {
+			// 在这里，将预取器中的trie赋值给当前的trie
 			s.trie = trie
 		}
 	}
@@ -1070,6 +1095,7 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 	// If the self-destruct is handled first, then `P` would be left with only one child, thus collapsed
 	// into a shortnode. This requires `B` to be resolved from disk.
 	// Whereas if the created node is handled first, then the collapse is avoided, and `B` is not resolved.
+	// 先更新再压缩，可以防止可能出现的路径压缩，之后再拓展
 	var (
 		usedAddrs    []common.Address
 		deletedAddrs []common.Address
@@ -1083,6 +1109,7 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 		if op.isDelete() {
 			deletedAddrs = append(deletedAddrs, addr)
 		} else {
+			// 更新状态树，这是stateDB调用的针对账户的更新
 			s.updateStateObject(s.stateObjects[addr])
 			s.AccountUpdated += 1
 		}
@@ -1098,6 +1125,8 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 		s.prefetcher.used(common.Hash{}, s.originalRoot, usedAddrs, nil)
 	}
 	// Track the amount of time wasted on hashing the account trie
+	// 这个defer的意思是在当前函数执行完之后，再执行defer的代码，
+	// 所以，通过这个延时机制，巧妙地计算了哈希的时间，其实也包括添加见证数据的时间
 	defer func(start time.Time) { s.AccountHashes += time.Since(start) }(time.Now())
 
 	hash := s.trie.Hash()
@@ -1112,6 +1141,7 @@ func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 // SetTxContext sets the current transaction hash and index which are
 // used when the EVM emits new state logs. It should be invoked before
 // transaction execution.
+// 设置当前交易的交易哈希和在区块中的序号
 func (s *StateDB) SetTxContext(thash common.Hash, ti int) {
 	s.thash = thash
 	s.txIndex = ti
@@ -1600,6 +1630,7 @@ func (s *StateDB) SlotInAccessList(addr common.Address, slot common.Hash) (addre
 // markDelete is invoked when an account is deleted but the deletion is
 // not yet committed. The pending mutation is cached and will be applied
 // all together
+// 在mutation里面记录一下账户被删除
 func (s *StateDB) markDelete(addr common.Address) {
 	if _, ok := s.mutations[addr]; !ok {
 		s.mutations[addr] = &mutation{}
@@ -1608,6 +1639,7 @@ func (s *StateDB) markDelete(addr common.Address) {
 	s.mutations[addr].typ = deletion
 }
 
+// 在mutation里面记录账户被更新
 func (s *StateDB) markUpdate(addr common.Address) {
 	if _, ok := s.mutations[addr]; !ok {
 		s.mutations[addr] = &mutation{}

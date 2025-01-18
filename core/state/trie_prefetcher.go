@@ -110,6 +110,7 @@ func (p *triePrefetcher) terminate(async bool) {
 }
 
 // report aggregates the pre-fetching and usage metrics and reports them.
+// 将一些统计数据报告给预取器
 func (p *triePrefetcher) report() {
 	if !metrics.Enabled() {
 		return
