@@ -974,6 +974,8 @@ func (s *StateDB) Finalise(deleteEmptyObjects bool) {
 // It is called in between transactions to get the root hash that
 // goes into transaction receipts.
 // 在交易中间的时候，计算出当前状态树的根哈希
+// 我觉得这一步是真正的将一个区块中所有的变更都更新到内存中的状态树和每个账户中的存储树中去了
+// 完成了这一步之后，所有的变更都被看作是一个整体了，而不会再以单个账户的变更去处理了
 func (s *StateDB) IntermediateRoot(deleteEmptyObjects bool) common.Hash {
 	// Finalise all the dirty storage states and write them into the tries
 	// 将所有的变更都更新到状态树
@@ -1156,30 +1158,58 @@ func (s *StateDB) clearJournalAndRefund() {
 // of a specific account. It leverages the associated state snapshot for fast
 // storage iteration and constructs trie node deletion markers by creating
 // stack trie with iterated slots.
+// 使用快照来快速删除指定账户的存储树，快照树是用来快速访问状态树数据用的，会在交易都完成之后，和状态树同步
+// addrHash是要被删除的账户地址的哈希值，root是被删除账户的存储树的根哈希
+// 返回值中，第一个是需要删除的slot的键值对，值是nil，删除完了，第二个值是slot的原始值
+// 第三个是被删除的Trie节点集合，第四个是错误信息
 func (s *StateDB) fastDeleteStorage(snaps *snapshot.Tree, addrHash common.Hash, root common.Hash) (map[common.Hash][]byte, map[common.Hash][]byte, *trienode.NodeSet, error) {
+	// 通过快照树得到一个遍历器
 	iter, err := snaps.StorageIterator(s.originalRoot, addrHash, common.Hash{})
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// 方法结束之后释放遍历器
 	defer iter.Release()
 
+	// 把要返回的变量都准备好
+	// 这里拓展一下，讲一下Node，Node用于描述状态树节点，无论是状态树，还是存储树
+	// NodeSet用来管理一组节点，这里的nodes就是NodeSet类型
 	var (
 		nodes          = trienode.NewNodeSet(addrHash) // the set for trie node mutations (value is nil)
 		storages       = make(map[common.Hash][]byte)  // the set for storage mutations (value is nil)
 		storageOrigins = make(map[common.Hash][]byte)  // the set for tracking the original value of slot
 	)
+	// 这段代码复杂一些，一段段来看，首先是NewStackTrie方法，他返回一个StackTrie类型，赋值给stack，
+	// 这是stack可以理解成一个临时的Trie，更新先都在这上面改，避免频繁的更改真实的Trie
+	// 这个方法接收一个参数，这个参数是一个方法类型的参数，叫做OnTrieNode，这是一个回调函数，
+	// 调用的时机是stack内部节点更新或者删除的时候，比如下面的Update方法中，有一步是
+	// t.insert(t.root, k, value, nil)，在insert过程中，当出现节点更新或者删除的时候，
+	// 这个回调函数就会被调用
 	stack := trie.NewStackTrie(func(path []byte, hash common.Hash, blob []byte) {
+		// 向NodeSet中添加一个节点，但是这是一个被删除的节点
 		nodes.AddNode(path, trienode.NewDeleted())
 	})
+	// 开始遍历slot
 	for iter.Next() {
+		// 这个slot是当前slot的值
 		slot := common.CopyBytes(iter.Slot())
 		if err := iter.Error(); err != nil { // error might occur after Slot function
 			return nil, nil, nil, err
 		}
+		// 获得当前slot的键
+		// 这里拓展一下，就是在solidity中，当我们用到storage的时候，slot都是从0开始用的，
+		// 那个slot 0, slot 1，其中的0和1叫做slot的索引值更合适，那个不是key，
+		// 真正的值的key是0和1的哈希值，这一点要分清。很多时候，我们把0和1当作key是不准确的，
+		// 是0和1的哈希值，其实0和1也可以当作key，通过这个key找到找到值的key
 		key := iter.Hash()
+		// 把这个slot的值清空
 		storages[key] = nil
+		// 把原始值保存
 		storageOrigins[key] = slot
 
+		// 将slot和该slot的原始值更新到stack这个临时trie中
+		// 这里的本质其实是在再造一棵一摸一样的存储树，stack就是一个复制品，
+		// 等到复制完毕，stack会计算一个根哈希，如果复制成功，就意味着所有的存储节点都被复制到了
 		if err := stack.Update(key.Bytes(), slot); err != nil {
 			return nil, nil, nil, err
 		}
@@ -1187,6 +1217,7 @@ func (s *StateDB) fastDeleteStorage(snaps *snapshot.Tree, addrHash common.Hash, 
 	if err := iter.Error(); err != nil { // error might occur during iteration
 		return nil, nil, nil, err
 	}
+	// 如果两个哈希值相同，就证明storage中所有的节点都被复制到了
 	if stack.Hash() != root {
 		return nil, nil, nil, fmt.Errorf("snapshot is not matched, exp %x, got %x", root, stack.Hash())
 	}
@@ -1196,6 +1227,7 @@ func (s *StateDB) fastDeleteStorage(snaps *snapshot.Tree, addrHash common.Hash, 
 // slowDeleteStorage serves as a less-efficient alternative to "fastDeleteStorage,"
 // employed when the associated state snapshot is not available. It iterates the
 // storage slots along with all internal trie nodes via trie directly.
+// 将指定账户的存储树删除
 func (s *StateDB) slowDeleteStorage(addr common.Address, addrHash common.Hash, root common.Hash) (map[common.Hash][]byte, map[common.Hash][]byte, *trienode.NodeSet, error) {
 	tr, err := s.db.OpenStorageTrie(s.originalRoot, addr, root, s.trie)
 	if err != nil {
@@ -1326,7 +1358,6 @@ func (s *StateDB) GetTrie() Trie {
 
 // commit gathers the state mutations accumulated along with the associated
 // trie changes, resetting all internal flags with the new state as the base.
-// 将所有状态变更都提交到状态树和底层数据库中，这是动真格的要往硬盘存了
 func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateUpdate, error) {
 	// Short circuit in case any database failure occurred earlier.
 	// 如果执行过程中出现错误，则终止提交
@@ -1334,6 +1365,7 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 		return nil, fmt.Errorf("commit aborted due to earlier error: %v", s.dbErr)
 	}
 	// Finalize any pending changes and merge everything into the tries
+	// 将需要更新的状态都更新到内存中的Trie中去
 	s.IntermediateRoot(deleteEmptyObjects)
 
 	// Short circuit if any error occurs within the IntermediateRoot.

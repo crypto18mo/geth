@@ -28,6 +28,8 @@ import (
 // Node is a wrapper which contains the encoded blob of the trie node and its
 // node hash. It is general enough that can be used to represent trie node
 // corresponding to different trie implementations.
+// 节点用来表示状态树或者存储树中的节点结构，其中Hash表示当前节点的哈希值，
+// Blob表示节点的编码数据
 type Node struct {
 	Hash common.Hash // Node hash, empty for deleted node
 	Blob []byte      // Encoded node blob, nil for the deleted node
@@ -39,6 +41,7 @@ func (n *Node) Size() int {
 }
 
 // IsDeleted returns the indicator if the node is marked as deleted.
+// 用节点的数据长度是否为0来判断节点是否被删除
 func (n *Node) IsDeleted() bool {
 	return len(n.Blob) == 0
 }
@@ -49,9 +52,11 @@ func New(hash common.Hash, blob []byte) *Node {
 }
 
 // NewDeleted constructs a node which is deleted.
+// 新建一个节点，但是这个节点用来表示被删除的节点
 func NewDeleted() *Node { return New(common.Hash{}, nil) }
 
 // leaf represents a trie leaf node
+// 叶子节点的结构
 type leaf struct {
 	Blob   []byte      // raw blob of leaf
 	Parent common.Hash // the hash of parent node
@@ -59,9 +64,13 @@ type leaf struct {
 
 // NodeSet contains a set of nodes collected during the commit operation.
 // Each node is keyed by path. It's not thread-safe to use.
+// NodeSet用来管理一组节点
 type NodeSet struct {
-	Owner   common.Hash
-	Leaves  []*leaf
+	// 节点拥有者，状态树的话，是零值，存储树的话，是账户的地址哈希
+	Owner common.Hash
+	// 专门储存叶子节点
+	Leaves []*leaf
+	// 储存路径和节点的map
 	Nodes   map[string]*Node
 	updates int // the count of updated and inserted nodes
 	deletes int // the count of deleted nodes
@@ -91,6 +100,7 @@ func (set *NodeSet) ForEachWithOrder(callback func(path string, n *Node)) {
 }
 
 // AddNode adds the provided node into set.
+// 向NodeSet添加一个节点
 func (set *NodeSet) AddNode(path []byte, n *Node) {
 	if n.IsDeleted() {
 		set.deletes += 1
