@@ -1227,7 +1227,7 @@ func (s *StateDB) fastDeleteStorage(snaps *snapshot.Tree, addrHash common.Hash, 
 // slowDeleteStorage serves as a less-efficient alternative to "fastDeleteStorage,"
 // employed when the associated state snapshot is not available. It iterates the
 // storage slots along with all internal trie nodes via trie directly.
-// 将指定账户的存储树删除
+// 将指定账户的存储树删除，方法就是遍历一遍，值都变成nil
 func (s *StateDB) slowDeleteStorage(addr common.Address, addrHash common.Hash, root common.Hash) (map[common.Hash][]byte, map[common.Hash][]byte, *trienode.NodeSet, error) {
 	tr, err := s.db.OpenStorageTrie(s.originalRoot, addr, root, s.trie)
 	if err != nil {
@@ -1264,6 +1264,7 @@ func (s *StateDB) slowDeleteStorage(addr common.Address, addrHash common.Hash, r
 // The function will make an attempt to utilize an efficient strategy if the
 // associated state snapshot is reachable; otherwise, it will resort to a less
 // efficient approach.
+// 删除指定账户的存储树
 func (s *StateDB) deleteStorage(addr common.Address, addrHash common.Hash, root common.Hash) (map[common.Hash][]byte, map[common.Hash][]byte, *trienode.NodeSet, error) {
 	var (
 		err            error
@@ -1305,10 +1306,13 @@ func (s *StateDB) deleteStorage(addr common.Address, addrHash common.Hash, root 
 // with their values be tracked as original value.
 // In case (d), **original** account along with its storages should be deleted,
 // with their values be tracked as original value.
+// 处理自毁账户，noStorageWiping是说明是否清空被删除账户的storage
 func (s *StateDB) handleDestruction(noStorageWiping bool) (map[common.Hash]*accountDelete, []*trienode.NodeSet, error) {
 	var (
-		nodes   []*trienode.NodeSet
-		buf     = crypto.NewKeccakState()
+		nodes []*trienode.NodeSet
+		buf   = crypto.NewKeccakState()
+		// 这个accountDelete和之前接触过的accountUpdate是一个道理，用来存储一些账户的变更，然后通过名字来区分用途，
+		// 这个就是为了账户删除而存储的
 		deletes = make(map[common.Hash]*accountDelete)
 	)
 	for addr, prevObj := range s.stateObjectsDestruct {
@@ -1337,6 +1341,7 @@ func (s *StateDB) handleDestruction(noStorageWiping bool) (map[common.Hash]*acco
 		if noStorageWiping {
 			return nil, nil, fmt.Errorf("unexpected storage wiping, %x", addr)
 		}
+		// 清空被删除账户的storage
 		// Remove storage slots belonging to the account.
 		storages, storagesOrigin, set, err := s.deleteStorage(addr, addrHash, prev.Root)
 		if err != nil {
@@ -1358,6 +1363,7 @@ func (s *StateDB) GetTrie() Trie {
 
 // commit gathers the state mutations accumulated along with the associated
 // trie changes, resetting all internal flags with the new state as the base.
+// 这一步依然还没有向硬盘存储，还没动真格的
 func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateUpdate, error) {
 	// Short circuit in case any database failure occurred earlier.
 	// 如果执行过程中出现错误，则终止提交
@@ -1374,13 +1380,19 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 	}
 	// Commit objects to the trie, measuring the elapsed time
 	var (
+		// 一些用于统计耗时的变量
 		accountTrieNodesUpdated int
 		accountTrieNodesDeleted int
 		storageTrieNodesUpdated int
 		storageTrieNodesDeleted int
 
-		lock    sync.Mutex                                               // protect two maps below
-		nodes   = trienode.NewMergedNodeSet()                            // aggregated trie nodes
+		// Go语言的互斥锁，和Java的Synchronized差不多
+		lock sync.Mutex // protect two maps below
+		// 这个nodes存储了状态树和存储树中所有的变更的节点
+		// 这个结构可以存储多个NodeSet，每个NodeSet都可以表示某个状态树或者存储树的变更
+		// 这个nodes会把所有的节点的变更都存储起来
+		nodes = trienode.NewMergedNodeSet() // aggregated trie nodes
+		// 声明一个保存账户更新的map，键是账户地址哈希，值是对应的账户的更新结构
 		updates = make(map[common.Hash]*accountUpdate, len(s.mutations)) // aggregated account updates
 
 		// merge aggregates the dirty trie nodes into the global set.
@@ -1401,12 +1413,15 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 
 			updates, deletes := set.Size()
 			if set.Owner == (common.Hash{}) {
+				// owner是空哈希，就代表是状态树的节点
 				accountTrieNodesUpdated += updates
 				accountTrieNodesDeleted += deletes
 			} else {
+				// 存储树的节点
 				storageTrieNodesUpdated += updates
 				storageTrieNodesDeleted += deletes
 			}
+			// 将变更的节点都合并到nodes中
 			return nodes.Merge(set)
 		}
 	)
@@ -1414,10 +1429,12 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 	// the same block, account deletions must be processed first. This ensures
 	// that the storage trie nodes deleted during destruction and recreated
 	// during subsequent resurrection can be combined correctly.
+	// 处理自毁账户
 	deletes, delNodes, err := s.handleDestruction(noStorageWiping)
 	if err != nil {
 		return nil, err
 	}
+	// 将自毁账户中被清空的节点也合并到nodes中
 	for _, set := range delNodes {
 		if err := merge(set); err != nil {
 			return nil, err
@@ -1440,11 +1457,14 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 	// We need to investigate what's happening as it seems something's wonky.
 	// Obviously it's not an end of the world issue, just something the original
 	// code didn't anticipate for.
+	// 起一个线程去更新状态树，更新状态数比较耗时，可以先搞着
 	workers.Go(func() error {
 		// Write the account trie changes, measuring the amount of wasted time
+		// 更新状态树，得到新的根哈希和修改过的节点集合
 		newroot, set := s.trie.Commit(true)
 		root = newroot
 
+		// 将脏的节点集合合并到nodes中
 		if err := merge(set); err != nil {
 			return err
 		}
@@ -1470,6 +1490,7 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 		// Run the storage updates concurrently to one another
 		workers.Go(func() error {
 			// Write any storage changes in the state object to its storage trie
+			// 每个脏账户单独起一个线程去更新自己的存储树，返回脏节点，也更新到nodes中去
 			update, set, err := obj.commit()
 			if err != nil {
 				return err
@@ -1485,9 +1506,12 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 		})
 	}
 	// Wait for everything to finish and update the metrics
+	// 等待所有的线程都完成
 	if err := workers.Wait(); err != nil {
 		return nil, err
 	}
+
+	// 统计工作
 	accountReadMeters.Mark(int64(s.AccountLoaded))
 	storageReadMeters.Mark(int64(s.StorageLoaded))
 	accountUpdatedMeter.Mark(int64(s.AccountUpdated))
@@ -1506,23 +1530,27 @@ func (s *StateDB) commit(deleteEmptyObjects bool, noStorageWiping bool) (*stateU
 	s.StorageDeleted.Store(0)
 
 	// Clear all internal flags and update state root at the end.
+	// 一些整理工作，将一些变量清空，以及用新的值代替旧的值作为初始值
 	s.mutations = make(map[common.Address]*mutation)
 	s.stateObjectsDestruct = make(map[common.Address]*stateObject)
 
 	origin := s.originalRoot
 	s.originalRoot = root
 
+	// 生成一个stateUpdate对象，返回
 	return newStateUpdate(noStorageWiping, origin, root, deletes, updates, nodes), nil
 }
 
 // commitAndFlush is a wrapper of commit which also commits the state mutations
 // to the configured data stores.
 func (s *StateDB) commitAndFlush(block uint64, deleteEmptyObjects bool, noStorageWiping bool) (*stateUpdate, error) {
+	// commit之后，将各项更新之后，返回一个stateUpdate实例，里面包含了变更信息
 	ret, err := s.commit(deleteEmptyObjects, noStorageWiping)
 	if err != nil {
 		return nil, err
 	}
 	// Commit dirty contract code if any exists
+	// 在这里把代码更新写入数据库
 	if db := s.db.TrieDB().Disk(); db != nil && len(ret.codes) > 0 {
 		batch := db.NewBatch()
 		for _, code := range ret.codes {
@@ -1536,6 +1564,7 @@ func (s *StateDB) commitAndFlush(block uint64, deleteEmptyObjects bool, noStorag
 		// If snapshotting is enabled, update the snapshot tree with this new version
 		if snap := s.db.Snapshot(); snap != nil && snap.Snapshot(ret.originRoot) != nil {
 			start := time.Now()
+			// 更新快照树，快照树用于快速遍历，之前删除账户的时候用过
 			if err := snap.Update(ret.root, ret.originRoot, ret.accounts, ret.storages); err != nil {
 				log.Warn("Failed to update snapshot tree", "from", ret.originRoot, "to", ret.root, "err", err)
 			}
@@ -1543,12 +1572,14 @@ func (s *StateDB) commitAndFlush(block uint64, deleteEmptyObjects bool, noStorag
 			// - head layer is paired with HEAD state
 			// - head-1 layer is paired with HEAD-1 state
 			// - head-127 layer(bottom-most diff layer) is paired with HEAD-127 state
+			// 快照树最多128层
 			if err := snap.Cap(ret.root, TriesInMemory); err != nil {
 				log.Warn("Failed to cap snapshot tree", "root", ret.root, "layers", TriesInMemory, "err", err)
 			}
 			s.SnapshotCommits += time.Since(start)
 		}
 		// If trie database is enabled, commit the state update as a new layer
+		// 将所有脏节点更新到数据库中
 		if db := s.db.TrieDB(); db != nil {
 			start := time.Now()
 			if err := db.Update(ret.root, ret.originRoot, block, ret.nodes, ret.stateSet()); err != nil {
@@ -1557,6 +1588,7 @@ func (s *StateDB) commitAndFlush(block uint64, deleteEmptyObjects bool, noStorag
 			s.TrieDBCommits += time.Since(start)
 		}
 	}
+	// 更新reader
 	s.reader, _ = s.db.Reader(s.originalRoot)
 	return ret, err
 }
@@ -1596,6 +1628,7 @@ func (s *StateDB) Commit(block uint64, deleteEmptyObjects bool, noStorageWiping 
 // - Reset access list (Berlin)
 // - Add coinbase to access list (EIP-3651)
 // - Reset transient storage (EIP-1153)
+// 为stateDB预载入一些资源，便于高效处理
 func (s *StateDB) Prepare(rules params.Rules, sender, coinbase common.Address, dst *common.Address, precompiles []common.Address, list types.AccessList) {
 	if rules.IsEIP2929 && rules.IsEIP4762 {
 		panic("eip2929 and eip4762 are both activated")
