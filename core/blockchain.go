@@ -218,52 +218,83 @@ type BlockChain struct {
 	// 链上数据最终存储的数据库
 	db ethdb.Database // Low level persistent database to store final content in
 	// 用于快速访问状态树叶子节点的快照树
-	snaps         *snapshot.Tree                   // Snapshot tree for fast trie leaf access
-	triegc        *prque.Prque[int64, common.Hash] // Priority queue mapping block numbers to tries to gc
-	gcproc        time.Duration                    // Accumulates canonical block processing for trie dumping
-	lastWrite     uint64                           // Last block when the state was flushed
-	flushInterval atomic.Int64                     // Time interval (processing time) after which to flush a state
-	triedb        *triedb.Database                 // The database handler for maintaining trie nodes.
-	statedb       *state.CachingDB                 // State database to reuse between imports (contains state cache)
-	txIndexer     *txIndexer                       // Transaction indexer, might be nil if not enabled
+	snaps *snapshot.Tree // Snapshot tree for fast trie leaf access
 
-	hc            *HeaderChain
+	// 下面四个变量是为了优化状态树用的，优化性能
+	// 为了加速读取状态树中的节点，会把节点放入内存，这个变量记录哪些节点不再需要，可以被从内存中删除
+	triegc *prque.Prque[int64, common.Hash] // Priority queue mapping block numbers to tries to gc
+	// 记录处理垃圾回收的时间
+	gcproc time.Duration // Accumulates canonical block processing for trie dumping
+	// 上一次写入硬盘的时间，往硬盘写入是耗时的，很少操作，所以往硬盘写入是难得的，需要记录时间
+	lastWrite uint64 // Last block when the state was flushed
+	// 将状态树写入硬盘的间隔
+	flushInterval atomic.Int64 // Time interval (processing time) after which to flush a state
+	// 状态树，这个树就是在处理区块和交易的时候，把这颗状态树加载到内存中，这样可以减少读取硬盘的机会
+	triedb *triedb.Database // The database handler for maintaining trie nodes.
+	// 这个就是在处理区块的时候的stateDB，在state文件夹里面可以找到
+	statedb *state.CachingDB // State database to reuse between imports (contains state cache)
+	// 交易的序号
+	txIndexer *txIndexer // Transaction indexer, might be nil if not enabled
+
+	// 这个HeaderChain类型专门用来管理区块头
+	hc *HeaderChain
+	// 向外部提供链上的信息，方便外部监控链上事件
 	rmLogsFeed    event.Feed
 	chainFeed     event.Feed
 	chainHeadFeed event.Feed
 	logsFeed      event.Feed
 	blockProcFeed event.Feed
 	scope         event.SubscriptionScope
-	genesisBlock  *types.Block
+	// 创世区块，这个区块是根据配置文件生成的
+	genesisBlock *types.Block
 
 	// This mutex synchronizes chain write operations.
 	// Readers don't need to take it, they can just read the database.
+	// 写操作的互斥锁
 	chainmu *syncx.ClosableMutex
 
-	currentBlock      atomic.Pointer[types.Header] // Current head of the chain
-	currentSnapBlock  atomic.Pointer[types.Header] // Current head of snap-sync
+	// 使用线程安全的指针存储当前区块头的信息
+	// 因为会有很多线程去访问这几个变量，所以为了避免线程冲突，所以需要使用线程安全的方式存储这几个变量
+	// 主链上最终确认的最新区块头
+	currentBlock atomic.Pointer[types.Header] // Current head of the chain
+	// 当前快照区块的高度，这个和snap sync有关，用来快速同步的
+	currentSnapBlock atomic.Pointer[types.Header] // Current head of snap-sync
+	// 这个在etherscan上面可以查到，就是不可回滚的区块高度
 	currentFinalBlock atomic.Pointer[types.Header] // Latest (consensus) finalized block
-	currentSafeBlock  atomic.Pointer[types.Header] // Latest (consensus) safe block
+	// 简单理解成没有最终块那么安全，但是很多验证者已经确认过了
+	currentSafeBlock atomic.Pointer[types.Header] // Latest (consensus) safe block
 
+	// 一些缓存，用于缓存常用的数据，减少读取硬盘的开销
 	bodyCache     *lru.Cache[common.Hash, *types.Body]
 	bodyRLPCache  *lru.Cache[common.Hash, rlp.RawValue]
 	receiptsCache *lru.Cache[common.Hash, []*types.Receipt]
 	blockCache    *lru.Cache[common.Hash, *types.Block]
 
-	txLookupLock  sync.RWMutex
+	// 交易查找的读写锁，在多线程修改txLookupCache的时候，可以用这个锁来避免线程冲突
+	txLookupLock sync.RWMutex
+	// 记录查过的交易，这样再查抄的时候，就会快一些
+	// 在RPC中，有一个方法叫做eth_getTransactionByHash，就是用交易哈希来查找交易的
+	// 这里拓展一下，这个lru.Cache是一个泛型，他接受key，value在他的结构中去处理
 	txLookupCache *lru.Cache[common.Hash, txLookup]
 
+	// 用于区块链运行的管理，比如关闭区块链
 	wg            sync.WaitGroup
 	quit          chan struct{} // shutdown signal, closed in Stop.
 	stopping      atomic.Bool   // false if chain is running, true when stopped
 	procInterrupt atomic.Bool   // interrupt signaler for block processing
 
-	engine     consensus.Engine
-	validator  Validator // Block and state validator interface
+	// 共识引擎
+	engine consensus.Engine
+	// 验证者接口
+	validator Validator // Block and state validator interface
+	// 用来提前把数据加载到内存的一个变量
 	prefetcher Prefetcher
-	processor  Processor // Block transaction processor interface
-	vmConfig   vm.Config
-	logger     *tracing.Hooks
+	// 区块处理器，用来处理交易，他和EVM，state_objcet和stateDB这些有关系，属于他们的上层使用者
+	processor Processor // Block transaction processor interface
+	// EVM的配置文件
+	vmConfig vm.Config
+	// 日志记录器
+	logger *tracing.Hooks
 }
 
 // NewBlockChain returns a fully initialised block chain using information
