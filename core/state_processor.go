@@ -54,7 +54,11 @@ func NewStateProcessor(config *params.ChainConfig, chain *HeaderChain) *StatePro
 // Process returns the receipts and logs accumulated during the process and
 // returns the amount of gas that was used in the process. If any of the
 // transactions failed to execute due to insufficient gas it will return an error.
+// 这里就实现了NewBlockchain方法中的processBlock方法中的Process方法
+// 参数中，block就是要处理的区块，statedb就是state那个文件中的管理区块的类，cfg是EVM的配置文件
 func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg vm.Config) (*ProcessResult, error) {
+
+	// 先把需要的变量声明好
 	var (
 		receipts    types.Receipts
 		usedGas     = new(uint64)
@@ -69,9 +73,13 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 	if p.config.DAOForkSupport && p.config.DAOForkBlock != nil && p.config.DAOForkBlock.Cmp(block.Number()) == 0 {
 		misc.ApplyDAOHardFork(statedb)
 	}
+
 	var (
+		// 提供区块的一些上下文信息，包括时间戳，coinbase之类的
+		// 这里先声明好，下面NewEVMBlockContext会具体赋值
 		context vm.BlockContext
-		signer  = types.MakeSigner(p.config, header.Number, header.Time)
+		// 根据区块高度来返回一个签名验证器，这个在state，还是types中讨论过，在这里就指定了具体的签名验证器
+		signer = types.MakeSigner(p.config, header.Number, header.Time)
 	)
 
 	// Apply pre-execution system calls.
@@ -92,12 +100,14 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 	// Iterate over and process the individual transactions
 	// 依次执行区块中的每一笔交易
 	for i, tx := range block.Transactions() {
+		// 将Tx变成一个Msg实例
 		msg, err := TransactionToMessage(tx, signer, header.BaseFee)
 		if err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
 		}
 		statedb.SetTxContext(tx.Hash(), i)
 
+		// 在这里，使用EVM来处理交易，返回交易收据
 		receipt, err := ApplyTransactionWithEVM(msg, gp, statedb, blockNumber, blockHash, tx, usedGas, evm)
 		if err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
@@ -134,15 +144,20 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 // and uses the input parameters for its environment similar to ApplyTransaction. However,
 // this method takes an already created EVM instance as input.
 func ApplyTransactionWithEVM(msg *Message, gp *GasPool, statedb *state.StateDB, blockNumber *big.Int, blockHash common.Hash, tx *types.Transaction, usedGas *uint64, evm *vm.EVM) (receipt *types.Receipt, err error) {
+
+	// 如果Tracer不为空的话，那么就把需要的变量传进去
 	if hooks := evm.Config.Tracer; hooks != nil {
 		if hooks.OnTxStart != nil {
 			hooks.OnTxStart(evm.GetVMContext(), tx, msg.From)
 		}
 		if hooks.OnTxEnd != nil {
+			// 无论交易是否成功，OnTxEnd方法都会被执行
+			// 这里要注意，defer的作用范围是整个ApplyTransactionWithEVM方法
 			defer func() { hooks.OnTxEnd(receipt, err) }()
 		}
 	}
 	// Apply the transaction to the current state (included in the env).
+	// 这里是关键的一步，使用EVM处理交易
 	result, err := ApplyMessage(evm, msg, gp)
 	if err != nil {
 		return nil, err
@@ -152,6 +167,7 @@ func ApplyTransactionWithEVM(msg *Message, gp *GasPool, statedb *state.StateDB, 
 	if evm.ChainConfig().IsByzantium(blockNumber) {
 		evm.StateDB.Finalise(true)
 	} else {
+		// 这个方法在state分析过，取得区块处理中间的状态，用来生成收据
 		root = statedb.IntermediateRoot(evm.ChainConfig().IsEIP158(blockNumber)).Bytes()
 	}
 	*usedGas += result.UsedGas
