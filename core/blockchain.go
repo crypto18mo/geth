@@ -301,20 +301,24 @@ type BlockChain struct {
 // available in the database. It initialises the default Ethereum Validator
 // and Processor.
 func NewBlockChain(db ethdb.Database, cacheConfig *CacheConfig, genesis *Genesis, overrides *ChainOverrides, engine consensus.Engine, vmConfig vm.Config, txLookupLimit *uint64) (*BlockChain, error) {
+	// 没传配置就用默认的
 	if cacheConfig == nil {
 		cacheConfig = defaultCacheConfig
 	}
 	// Open trie database with provided config
+	// 在这里判断是使用Verkle树，还是传统的Merkle树
 	enableVerkle, err := EnableVerkleAtGenesis(db, genesis)
 	if err != nil {
 		return nil, err
 	}
+	// 创建一个新的状态树数据库
 	triedb := triedb.NewDatabase(db, cacheConfig.triedbConfig(enableVerkle))
 
 	// Write the supplied genesis to the database if it has not been initialized
 	// yet. The corresponding chain config will be returned, either from the
 	// provided genesis or from the locally stored configuration if the genesis
 	// has already been initialized.
+	// 返回链的配置
 	chainConfig, genesisHash, compatErr, err := SetupGenesisBlockWithOverride(db, triedb, genesis, overrides)
 	if err != nil {
 		return nil, err
@@ -327,6 +331,7 @@ func NewBlockChain(db ethdb.Database, cacheConfig *CacheConfig, genesis *Genesis
 	log.Info(strings.Repeat("-", 153))
 	log.Info("")
 
+	// 创建区块链实例，初始化各种变量
 	bc := &BlockChain{
 		chainConfig:   chainConfig,
 		cacheConfig:   cacheConfig,
@@ -374,6 +379,7 @@ func NewBlockChain(db ethdb.Database, cacheConfig *CacheConfig, genesis *Genesis
 		rawdb.InitDatabaseFromFreezer(bc.db)
 	}
 	// Load blockchain states from disk
+	// 加载最新的状态
 	if err := bc.loadLastState(); err != nil {
 		return nil, err
 	}
@@ -1142,6 +1148,7 @@ func (bc *BlockChain) stopWithoutSaving() {
 
 // Stop stops the blockchain service. If any imports are currently in progress
 // it will abort them using the procInterrupt.
+// 停止区块链
 func (bc *BlockChain) Stop() {
 	bc.stopWithoutSaving()
 
@@ -1916,7 +1923,15 @@ type blockProcessingResult struct {
 
 // processBlock executes and validates the given block. If there was no error
 // it writes the block and associated state to database.
+// 这里是重点，开始处理区块
 func (bc *BlockChain) processBlock(block *types.Block, statedb *state.StateDB, start time.Time, setHead bool) (_ *blockProcessingResult, blockEndErr error) {
+	// 如果有logger，开始记录，包括区块实例，难度，当前的final区块和安全区块
+	// 这里拓展一下logger和它的类型，也就是tracing.Hooks类型
+	// 这个logger有一些钩子方法，也就是回调方法，会在区块处理的生命周期中被回调，在这里，就是OnBlockStart方法，这个方法会在区块开始处理的时候被回调
+	// 这里可以看到，OnBlockStart的类型是BlockStartHook，而BlockStartHook是一个函数类型，BlockStartHook = func(event BlockEvent)
+	// 所以，OnBlockStart本质上就是指向一个函数的引用，字段里面是可以存储函数的，而函数的具体实现是在声明Hooks实例的时候去实现的，只要让OnBlockStart
+	// 去指向实现好的方法就可以了，其实这就是实现了回调函数。不同的Hooks示例通过自己的需求来对回调函数实现自己不同的方法，这里的logger要用来记录log，
+	// 所以他就实现自己的方法，logger是在NewBlockchain方法中由vmConfig.Tracer传进来的
 	if bc.logger != nil && bc.logger.OnBlockStart != nil {
 		td := bc.GetTd(block.ParentHash(), block.NumberU64()-1)
 		bc.logger.OnBlockStart(tracing.BlockEvent{
@@ -1927,13 +1942,16 @@ func (bc *BlockChain) processBlock(block *types.Block, statedb *state.StateDB, s
 		})
 	}
 	if bc.logger != nil && bc.logger.OnBlockEnd != nil {
+		// 在这里，就延迟执行一下OnBlockEnd
 		defer func() {
 			bc.logger.OnBlockEnd(blockEndErr)
 		}()
 	}
 
 	// Process block using the parent state as reference point
+	// 开始处理区块，记录下处理时间，然后以父区块的状态作为参考点去执行，这个也好理解，状态都是依次变化的
 	pstart := time.Now()
+	// 这里传入区块，专门管理区块更新的stateDB，以及EVM的配置，res是返回的结果
 	res, err := bc.processor.Process(block, statedb, bc.vmConfig)
 	if err != nil {
 		bc.reportBlock(block, res, err)
@@ -1942,6 +1960,7 @@ func (bc *BlockChain) processBlock(block *types.Block, statedb *state.StateDB, s
 	ptime := time.Since(pstart)
 
 	vstart := time.Now()
+	// 需要验证一下状态，比如根哈希之类的
 	if err := bc.validator.ValidateState(block, statedb, res, false); err != nil {
 		bc.reportBlock(block, res, err)
 		return nil, err
