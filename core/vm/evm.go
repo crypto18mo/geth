@@ -128,7 +128,9 @@ func NewEVM(blockCtx BlockContext, statedb StateDB, chainConfig *params.ChainCon
 		chainConfig: chainConfig,
 		chainRules:  chainConfig.Rules(blockCtx.BlockNumber, blockCtx.Random != nil, blockCtx.Time),
 	}
+	// 加载预编译合约，就是0x000000000....0001那几个，用来验证签名什么的
 	evm.precompiles = activePrecompiledContracts(evm.chainRules)
+	// EVM解释器，用来处理智能合约字节码的，就是OPCODE，管理堆栈
 	evm.interpreter = NewEVMInterpreter(evm)
 	return evm
 }

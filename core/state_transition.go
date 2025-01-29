@@ -219,6 +219,8 @@ func ApplyMessage(evm *vm.EVM, msg *Message, gp *GasPool) (*ExecutionResult, err
 //
 //  5. Run Script section
 //  6. Derive new state root
+//
+// 这个stateTransition就是专门负责状态转移的，他和EVM合作，我觉得也算是管理EVM进行交易中的状态转移
 type stateTransition struct {
 	gp           *GasPool
 	msg          *Message
@@ -394,6 +396,7 @@ func (st *stateTransition) preCheck() error {
 //
 // However if any consensus issue encountered, return the error directly with
 // nil evm execution result.
+// 这里让EVM对交易进行处理，返回用了多少gas，计算结果，和错误，比如gas不足等
 func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// First check this message satisfies all consensus rules before
 	// applying the message. The rules include these clauses
@@ -406,18 +409,23 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// 6. caller has enough balance to cover asset transfer for **topmost** call
 
 	// Check clauses 1-3, buy gas if everything is correct
+	// 这里先做一些检查，包括nonce值，gas是否足够等
 	if err := st.preCheck(); err != nil {
 		return nil, err
 	}
 
 	var (
-		msg              = st.msg
-		sender           = vm.AccountRef(msg.From)
-		rules            = st.evm.ChainConfig().Rules(st.evm.Context.BlockNumber, st.evm.Context.Random != nil, st.evm.Context.Time)
+		msg = st.msg
+		// 这个vm.AccountRef的底层就是地址类型
+		sender = vm.AccountRef(msg.From)
+		// 获取当前的共识协议
+		rules = st.evm.ChainConfig().Rules(st.evm.Context.BlockNumber, st.evm.Context.Random != nil, st.evm.Context.Time)
+		// 如果没有to地址，那么就是合约创建
 		contractCreation = msg.To == nil
 	)
 
 	// Check clauses 4-5, subtract intrinsic gas if everything is correct
+	// 这里是计算gas的消耗
 	gas, err := IntrinsicGas(msg.Data, msg.AccessList, msg.SetCodeAuthorizations, contractCreation, rules.IsHomestead, rules.IsIstanbul, rules.IsShanghai)
 	if err != nil {
 		return nil, err
@@ -439,6 +447,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	}
 
 	// Check clause 6
+	// 检查余额是否充足
 	value, overflow := uint256.FromBig(msg.Value)
 	if overflow {
 		return nil, fmt.Errorf("%w: address %v", ErrInsufficientFundsForTransfer, msg.From.Hex())
@@ -465,6 +474,8 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		// 创建合约操作
 		ret, _, st.gasRemaining, vmerr = st.evm.Create(sender, msg.Data, st.gasRemaining, value)
 	} else {
+
+		// 非创建合约操作，也就是一般的普通转账，或者执行智能合约
 		// Increment the nonce for the next transaction.
 		st.state.SetNonce(msg.From, st.state.GetNonce(msg.From)+1)
 

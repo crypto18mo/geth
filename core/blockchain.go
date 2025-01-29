@@ -1951,7 +1951,8 @@ func (bc *BlockChain) processBlock(block *types.Block, statedb *state.StateDB, s
 	// Process block using the parent state as reference point
 	// 开始处理区块，记录下处理时间，然后以父区块的状态作为参考点去执行，这个也好理解，状态都是依次变化的
 	pstart := time.Now()
-	// 这里传入区块，专门管理区块更新的stateDB，以及EVM的配置，res是返回的结果
+	// 这里传入区块，专门管理区块更新的stateDB，以及EVM的配置，res是返回的结果，也就是经过EVM将所有交易处理之后的结果
+	// 返回的结果包括收据和logs
 	res, err := bc.processor.Process(block, statedb, bc.vmConfig)
 	if err != nil {
 		bc.reportBlock(block, res, err)

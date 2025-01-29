@@ -56,11 +56,14 @@ func NewStateProcessor(config *params.ChainConfig, chain *HeaderChain) *StatePro
 // transactions failed to execute due to insufficient gas it will return an error.
 // 这里就实现了NewBlockchain方法中的processBlock方法中的Process方法
 // 参数中，block就是要处理的区块，statedb就是state那个文件中的管理区块的类，cfg是EVM的配置文件
+// stateDB可以理解成整个区块变成一个可变体，而state_object可以理解成一个交易变成可变体，不可变体，主外的，叫做stateAccount
 func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg vm.Config) (*ProcessResult, error) {
 
 	// 先把需要的变量声明好
 	var (
-		receipts    types.Receipts
+		// 记录所有交易的收据，底层的数据结构是Receipt切片
+		receipts types.Receipts
+		// 记录消耗的gas总量
 		usedGas     = new(uint64)
 		header      = block.Header()
 		blockHash   = block.Hash()
@@ -70,6 +73,7 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 	)
 
 	// Mutate the block and state according to any hard-fork specs
+	// 这部分和Dao攻击的硬分叉有关
 	if p.config.DAOForkSupport && p.config.DAOForkBlock != nil && p.config.DAOForkBlock.Cmp(block.Number()) == 0 {
 		misc.ApplyDAOHardFork(statedb)
 	}
@@ -83,11 +87,17 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 	)
 
 	// Apply pre-execution system calls.
+	// 这里的vm.StateDB(statedb)是类型转换，类似Java的int(abc)这种
 	var tracingStateDB = vm.StateDB(statedb)
 	if hooks := cfg.Tracer; hooks != nil {
+		// 这里可以看到Go语言的灵活性，因为tracingStateDB是接口，所以他可以被任意地改变，这里就是对于
+		// tracingStateDB的改变，反正tracingStateDB是一个接口类型，所有实现这个接口的类都可以赋值给tracingStateDB
+		// 现在这个tracingStateDB是带Hooks的
 		tracingStateDB = state.NewHookedState(statedb, hooks)
 	}
+	// 一些区块中的信息，集合起来，之后统一使用
 	context = NewEVMBlockContext(header, p.chain, nil)
+	// 这一步就是创建大名鼎鼎的EVM实例，把刚才的上下文信息，stateDB，和一些配置文件都传进来了
 	evm := vm.NewEVM(context, tracingStateDB, p.config, cfg)
 
 	if beaconRoot := block.BeaconRoot(); beaconRoot != nil {
@@ -100,7 +110,7 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 	// Iterate over and process the individual transactions
 	// 依次执行区块中的每一笔交易
 	for i, tx := range block.Transactions() {
-		// 将Tx变成一个Msg实例
+		// 将一个Tx变成一个Msg实例，之后会交给EVM处理这个消息
 		msg, err := TransactionToMessage(tx, signer, header.BaseFee)
 		if err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
@@ -112,6 +122,7 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 		if err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
 		}
+		// 将返回的收据和log都更新到对应的变量中
 		receipts = append(receipts, receipt)
 		allLogs = append(allLogs, receipt.Logs...)
 	}
@@ -143,9 +154,13 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 // ApplyTransactionWithEVM attempts to apply a transaction to the given state database
 // and uses the input parameters for its environment similar to ApplyTransaction. However,
 // this method takes an already created EVM instance as input.
+// msg就是一笔交易，变成Message类型了，这里就是用EVM来处理交易了
 func ApplyTransactionWithEVM(msg *Message, gp *GasPool, statedb *state.StateDB, blockNumber *big.Int, blockHash common.Hash, tx *types.Transaction, usedGas *uint64, evm *vm.EVM) (receipt *types.Receipt, err error) {
 
 	// 如果Tracer不为空的话，那么就把需要的变量传进去
+	// 这里hooks是一个Hooks类型，而他其中有一个字段，叫做OnTxStart，是TxStartHook类型，而这个TxStartHook是一个func，
+	// TxStartHook = func(vm *VMContext, tx *types.Transaction, from common.Address)，也就是说，在Go语言中，
+	// 一个方法类型是可以当作一个类型中的变量的，而且这个方法的实现是在生成这个类型的实例的时候实现的
 	if hooks := evm.Config.Tracer; hooks != nil {
 		if hooks.OnTxStart != nil {
 			hooks.OnTxStart(evm.GetVMContext(), tx, msg.From)
