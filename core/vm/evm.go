@@ -423,6 +423,7 @@ func (c *codeAndHash) Hash() common.Hash {
 
 // create creates a new contract using code as deployment code.
 func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64, value *uint256.Int, address common.Address, typ OpCode) (ret []byte, createAddress common.Address, leftOverGas uint64, err error) {
+	// 这里先查看一下Tracer，如果有的话，就调用一下相关方法，这个Tracer并不影响逻辑处理，是为了调试什么的
 	if evm.Config.Tracer != nil {
 		evm.captureBegin(evm.depth, typ, caller.Address(), address, codeAndHash.code, gas, value.ToBig())
 		defer func(startGas uint64) {
@@ -431,9 +432,11 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	}
 	// Depth check execution. Fail if we're trying to execute above the
 	// limit.
+	// 深度检查
 	if evm.depth > int(params.CallCreateDepth) {
 		return nil, common.Address{}, gas, ErrDepth
 	}
+	// 检查是否有足够的余额
 	if !evm.Context.CanTransfer(evm.StateDB, caller.Address(), value) {
 		return nil, common.Address{}, gas, ErrInsufficientBalance
 	}
@@ -441,6 +444,7 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	if nonce+1 < nonce {
 		return nil, common.Address{}, gas, ErrNonceUintOverflow
 	}
+	// 将Nonce加一
 	evm.StateDB.SetNonce(caller.Address(), nonce+1)
 
 	// Charge the contract creation init gas in verkle mode
@@ -465,6 +469,7 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	// - the nonce is non-zero
 	// - the code is non-empty
 	// - the storage is non-empty
+	// 确保创建的合约地址是空的，如果该地址里面的nonce非空，有代码，或者有storage，则就不是空账户，就返回error
 	contractHash := evm.StateDB.GetCodeHash(address)
 	storageRoot := evm.StateDB.GetStorageRoot(address)
 	if evm.StateDB.GetNonce(address) != 0 ||
@@ -480,12 +485,14 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	// account with non-zero balance.
 	snapshot := evm.StateDB.Snapshot()
 	if !evm.StateDB.Exist(address) {
+		// 在stateDB中创建一个账户
 		evm.StateDB.CreateAccount(address)
 	}
 	// CreateContract means that regardless of whether the account previously existed
 	// in the state trie or not, it _now_ becomes created as a _contract_ account.
 	// This is performed _prior_ to executing the initcode,  since the initcode
 	// acts inside that account.
+	// 将账户标记为合约账户
 	evm.StateDB.CreateContract(address)
 
 	if evm.chainRules.IsEIP158 {
@@ -502,14 +509,18 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 		}
 		gas = gas - statelessGas
 	}
+	// 这里将ETH从发送方转给新合约
 	evm.Context.Transfer(evm.StateDB, caller.Address(), address, value)
 
 	// Initialise a new contract and set the code that is to be used by the EVM.
 	// The contract is a scoped environment for this execution context only.
+	// 创建新合约实例，将发送方地址，合约地址，要转移的ETH数量，和剩余的gas传入
+	// 一些初始化操作
 	contract := NewContract(caller, AccountRef(address), value, gas)
 	contract.SetCodeOptionalHash(&address, codeAndHash)
 	contract.IsDeployment = true
 
+	// 初始化新合约，类似Solidity的constructor逻辑
 	ret, err = evm.initNewContract(contract, address, value)
 	if err != nil && (evm.chainRules.IsHomestead || err != ErrCodeStoreOutOfGas) {
 		evm.StateDB.RevertToSnapshot(snapshot)
@@ -523,12 +534,14 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 // initNewContract runs a new contract's creation code, performs checks on the
 // resulting code that is to be deployed, and consumes necessary gas.
 func (evm *EVM) initNewContract(contract *Contract, address common.Address, value *uint256.Int) ([]byte, error) {
+	// 通过解释器运行合约的constructor，返回的是合约的字节码，runtime bytecode
 	ret, err := evm.interpreter.Run(contract, nil, false)
 	if err != nil {
 		return ret, err
 	}
 
 	// Check whether the max code size has been exceeded, assign err if the case.
+	// 检查字节码的size是否超过了最大值
 	if evm.chainRules.IsEIP158 && len(ret) > params.MaxCodeSize {
 		return ret, ErrMaxCodeSizeExceeded
 	}
@@ -549,13 +562,16 @@ func (evm *EVM) initNewContract(contract *Contract, address common.Address, valu
 		}
 	}
 
+	// 将合约代码存入到stateDB中
 	evm.StateDB.SetCode(address, ret)
 	return ret, nil
 }
 
 // Create creates a new contract using code as deployment code.
 func (evm *EVM) Create(caller ContractRef, code []byte, gas uint64, value *uint256.Int) (ret []byte, contractAddr common.Address, leftOverGas uint64, err error) {
+	// 这里就是根据sender的地址和nonce计算出合约地址，这是create的创建逻辑
 	contractAddr = crypto.CreateAddress(caller.Address(), evm.StateDB.GetNonce(caller.Address()))
+	// 这里把发送方，要创建的智能合约的代码，还剩余的gas量，发送方发送到新合约的ETH量，计算出来的合约地址，以及CREATE的opcode传入
 	return evm.create(caller, &codeAndHash{code: code}, gas, value, contractAddr, CREATE)
 }
 

@@ -471,12 +471,13 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		vmerr error // vm errors do not effect consensus and are therefore not assigned to err
 	)
 	if contractCreation {
-		// 创建合约操作
+		// 创建合约操作，这里的value是要转移到新创建的合约中的ETH数量
 		ret, _, st.gasRemaining, vmerr = st.evm.Create(sender, msg.Data, st.gasRemaining, value)
 	} else {
 
 		// 非创建合约操作，也就是一般的普通转账，或者执行智能合约
 		// Increment the nonce for the next transaction.
+		// 先在stateDB中，把Nonce加一，这个是加给sender账户的
 		st.state.SetNonce(msg.From, st.state.GetNonce(msg.From)+1)
 
 		// Apply EIP-7702 authorizations.
@@ -501,6 +502,7 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 		ret, st.gasRemaining, vmerr = st.evm.Call(sender, st.to(), msg.Data, st.gasRemaining, value)
 	}
 
+	// 计算ga退款和手续费
 	var gasRefund uint64
 	if !rules.IsLondon {
 		// Before EIP-3529: refunds were capped to gasUsed / 2
