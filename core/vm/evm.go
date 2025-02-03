@@ -422,6 +422,7 @@ func (c *codeAndHash) Hash() common.Hash {
 }
 
 // create creates a new contract using code as deployment code.
+// 创建合约
 func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64, value *uint256.Int, address common.Address, typ OpCode) (ret []byte, createAddress common.Address, leftOverGas uint64, err error) {
 	// 这里先查看一下Tracer，如果有的话，就调用一下相关方法，这个Tracer并不影响逻辑处理，是为了调试什么的
 	if evm.Config.Tracer != nil {
@@ -432,7 +433,7 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	}
 	// Depth check execution. Fail if we're trying to execute above the
 	// limit.
-	// 深度检查
+	// 深度检查，不能超过1024
 	if evm.depth > int(params.CallCreateDepth) {
 		return nil, common.Address{}, gas, ErrDepth
 	}
@@ -517,6 +518,7 @@ func (evm *EVM) create(caller ContractRef, codeAndHash *codeAndHash, gas uint64,
 	// 创建新合约实例，将发送方地址，合约地址，要转移的ETH数量，和剩余的gas传入
 	// 一些初始化操作
 	contract := NewContract(caller, AccountRef(address), value, gas)
+	// 将合约代码存入合约实例中
 	contract.SetCodeOptionalHash(&address, codeAndHash)
 	contract.IsDeployment = true
 
@@ -568,6 +570,10 @@ func (evm *EVM) initNewContract(contract *Contract, address common.Address, valu
 }
 
 // Create creates a new contract using code as deployment code.
+// 合约的创建操作，这里拓展一下，说一下整个合约创建的流程，首先是Solidity代码编写的合约，在经过编译之后，
+// 会生成EVM可以执行的bytecode，这些bytecode也叫做creation code，包含在部署时候执行的init code和
+// 之后运行时执行用的runtime code。在创建合约的过程中，init code会被执行，然后runtime code会被存储起来
+// 等待被使用
 func (evm *EVM) Create(caller ContractRef, code []byte, gas uint64, value *uint256.Int) (ret []byte, contractAddr common.Address, leftOverGas uint64, err error) {
 	// 这里就是根据sender的地址和nonce计算出合约地址，这是create的创建逻辑
 	contractAddr = crypto.CreateAddress(caller.Address(), evm.StateDB.GetNonce(caller.Address()))
@@ -581,6 +587,7 @@ func (evm *EVM) Create(caller ContractRef, code []byte, gas uint64, value *uint2
 // instead of the usual sender-and-nonce-hash as the address where the contract is initialized at.
 func (evm *EVM) Create2(caller ContractRef, code []byte, gas uint64, endowment *uint256.Int, salt *uint256.Int) (ret []byte, contractAddr common.Address, leftOverGas uint64, err error) {
 	codeAndHash := &codeAndHash{code: code}
+	// 这里就是和create的计算合约地址的方式不同，之后的逻辑都一样
 	contractAddr = crypto.CreateAddress2(caller.Address(), salt.Bytes32(), codeAndHash.Hash().Bytes())
 	return evm.create(caller, codeAndHash, gas, endowment, contractAddr, CREATE2)
 }

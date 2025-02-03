@@ -397,6 +397,7 @@ func (st *stateTransition) preCheck() error {
 // However if any consensus issue encountered, return the error directly with
 // nil evm execution result.
 // 这里让EVM对交易进行处理，返回用了多少gas，计算结果，和错误，比如gas不足等
+// 所谓的进行处理，其实就是将状态从旧的状态转换成新的状态
 func (st *stateTransition) execute() (*ExecutionResult, error) {
 	// First check this message satisfies all consensus rules before
 	// applying the message. The rules include these clauses
@@ -433,9 +434,11 @@ func (st *stateTransition) execute() (*ExecutionResult, error) {
 	if st.gasRemaining < gas {
 		return nil, fmt.Errorf("%w: have %d, want %d", ErrIntrinsicGas, st.gasRemaining, gas)
 	}
+	// 这里就是判断一下是不是有相关的tracer，如果有的话，就告诉tracer一声
 	if t := st.evm.Config.Tracer; t != nil && t.OnGasChange != nil {
 		t.OnGasChange(st.gasRemaining, st.gasRemaining-gas, tracing.GasChangeTxIntrinsicGas)
 	}
+	// 将消耗的gas减掉
 	st.gasRemaining -= gas
 
 	if rules.IsEIP4762 {

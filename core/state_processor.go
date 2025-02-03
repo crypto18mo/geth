@@ -64,12 +64,17 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 		// 记录所有交易的收据，底层的数据结构是Receipt切片
 		receipts types.Receipts
 		// 记录消耗的gas总量
-		usedGas     = new(uint64)
-		header      = block.Header()
-		blockHash   = block.Hash()
+		usedGas = new(uint64)
+		//当前区块头
+		header = block.Header()
+		// 区块哈希
+		blockHash = block.Hash()
+		// 区块高度
 		blockNumber = block.Number()
-		allLogs     []*types.Log
-		gp          = new(GasPool).AddGas(block.GasLimit())
+		// 生成的log
+		allLogs []*types.Log
+		// gas池，这个值是由整个区块的gasLimit决定的，这个值之前在types里面讲到过，是会动态调整的
+		gp = new(GasPool).AddGas(block.GasLimit())
 	)
 
 	// Mutate the block and state according to any hard-fork specs
@@ -115,6 +120,8 @@ func (p *StateProcessor) Process(block *types.Block, statedb *state.StateDB, cfg
 		if err != nil {
 			return nil, fmt.Errorf("could not apply tx %d [%v]: %w", i, tx.Hash().Hex(), err)
 		}
+
+		// 设置当前交易的交易哈希和在区块中的序号
 		statedb.SetTxContext(tx.Hash(), i)
 
 		// 在这里，使用EVM来处理交易，返回交易收据

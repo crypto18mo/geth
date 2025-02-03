@@ -1953,6 +1953,10 @@ func (bc *BlockChain) processBlock(block *types.Block, statedb *state.StateDB, s
 	pstart := time.Now()
 	// 这里传入区块，专门管理区块更新的stateDB，以及EVM的配置，res是返回的结果，也就是经过EVM将所有交易处理之后的结果
 	// 返回的结果包括收据和logs
+	// 这里再拓展一下接口，这个Processor是个接口，这里是和软件工程与关系，所有实现了这个接口的类型都可以调用
+	// 在软件开发中，架构师只是把框架逻辑写好，而接口的具体实现可能是由另外的工程师来负责，另外，通过接口，我们可以
+	// 拓展实现，如果有新的需求，只需要开发一个新的接口的实现即可，并不需要对架构进行改动
+	// 这也是很考验架构师的，如果架构不好，可能软件随着需求的升级，就会频繁的进行重构
 	res, err := bc.processor.Process(block, statedb, bc.vmConfig)
 	if err != nil {
 		bc.reportBlock(block, res, err)
