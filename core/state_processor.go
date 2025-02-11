@@ -180,6 +180,7 @@ func ApplyTransactionWithEVM(msg *Message, gp *GasPool, statedb *state.StateDB, 
 	}
 	// Apply the transaction to the current state (included in the env).
 	// 这里是关键的一步，使用EVM处理交易
+	// 这篇文章讲EVM的工作流程，https://learnblockchain.cn/2019/04/09/easy-evm/
 	result, err := ApplyMessage(evm, msg, gp)
 	if err != nil {
 		return nil, err

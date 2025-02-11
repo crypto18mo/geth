@@ -161,6 +161,9 @@ func NewEVMInterpreter(evm *EVM) *EVMInterpreter {
 // ErrExecutionReverted which means revert-and-keep-gas-left.
 func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (ret []byte, err error) {
 	// Increment the call depth which is restricted to 1024
+	// 每次调用EVM的解释器的Run方法，都会增加一次调用深度，Run方法结束之后深度会减去1
+	// 这个调用深度指的是每调用一次合约，深度就加一，比如合约A调用了合约B，那么这个深度就加一
+	// 理解了这个，就能理解Phalcon这种call grpah是如何生成的了
 	in.evm.depth++
 	defer func() { in.evm.depth-- }()
 
@@ -173,17 +176,25 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 
 	// Reset the previous call's return data. It's unimportant to preserve the old buffer
 	// as every returning call will return new data anyway.
+	// 将之前的数据清空
 	in.returnData = nil
 
 	// Don't bother with the execution if there's no code.
+	// 如果合约中没有代码，则直接返回
 	if len(contract.Code) == 0 {
 		return nil, nil
 	}
 
+	// 这里创建了一些执行EVM需要的变量
 	var (
-		op          OpCode        // current opcode
-		mem         = NewMemory() // bound memory
-		stack       = newstack()  // local stack
+		// 操作码
+		// 这个操作码的底层是byte字节码，然后每个操作码表示不同的操作，顾名思义
+		op OpCode // current opcode
+		// EVM所需要的内存
+		mem = NewMemory() // bound memory
+		// EVM所需要的栈空间
+		// 关于EVM的架构，可以看这篇文章https://learnblockchain.cn/2019/04/09/easy-evm/
+		stack       = newstack() // local stack
 		callContext = &ScopeContext{
 			Memory:   mem,
 			Stack:    stack,
@@ -192,6 +203,7 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 		// For optimisation reason we're using uint64 as the program counter.
 		// It's theoretically possible to go above 2^64. The YP defines the PC
 		// to be uint256. Practically much less so feasible.
+		// 计数器，初始是0，这个我的理解是通过这个这个值来确定执行到第几个操作码了
 		pc   = uint64(0) // program counter
 		cost uint64
 		// copies used by tracer
@@ -204,6 +216,7 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 	// Don't move this deferred function, it's placed before the OnOpcode-deferred method,
 	// so that it gets executed _after_: the OnOpcode needs the stacks before
 	// they are returned to the pools
+	// 方法结束之后，释放资源
 	defer func() {
 		returnStack(stack)
 		mem.Free()
@@ -227,6 +240,7 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 	// explicit STOP, RETURN or SELFDESTRUCT is executed, an error occurred during
 	// the execution of one of the operations or until the done flag is set by the
 	// parent context.
+	// 这里就开始执行字节码，流程就是一个循环，不停的取操作码，执行操作码，一直看到stop, return或者自毁
 	for {
 		if debug {
 			// Capture pre-execution values for tracing.
@@ -242,22 +256,30 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 
 		// Get the operation from the jump table and validate the stack to ensure there are
 		// enough stack items available to perform the operation.
+		// 先根据当前的counter取到当前的操作码
+		// 这个视频讲解了按照顺序依次取操作码，https://www.youtube.com/watch?v=2EUkk8txlOw&t=14s
 		op = contract.GetOp(pc)
+		// 这个table的底层是operation类型的长度为256的数组，每个OPcode都在这个数组里面有一个对应的operation类型的实例，
+		// operation里面有关于这个指令的详细信息
 		operation := in.table[op]
+		// Gas花费
 		cost = operation.constantGas // For tracing
 		// Validate stack
+		// 检查栈空间可以处理这个指令
 		if sLen := stack.len(); sLen < operation.minStack {
 			return nil, &ErrStackUnderflow{stackLen: sLen, required: operation.minStack}
 		} else if sLen > operation.maxStack {
 			return nil, &ErrStackOverflow{stackLen: sLen, limit: operation.maxStack}
 		}
 		// for tracing: this gas consumption event is emitted below in the debug section.
+		// 确保Gas足够处理这个指令
 		if contract.Gas < cost {
 			return nil, ErrOutOfGas
 		} else {
 			contract.Gas -= cost
 		}
 
+		// 有些指令的gas消耗和输入的参数有关，此时就是动态gas消耗，需要动态计算
 		if operation.dynamicGas != nil {
 			// All ops with a dynamic memory usage also has a dynamic gas cost.
 			var memorySize uint64
@@ -315,6 +337,7 @@ func (in *EVMInterpreter) Run(contract *Contract, input []byte, readOnly bool) (
 		}
 
 		// execute the operation
+		// 开始执行指令
 		res, err = operation.execute(&pc, in, callContext)
 		if err != nil {
 			break

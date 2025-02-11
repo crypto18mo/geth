@@ -29,15 +29,19 @@ type (
 	memorySizeFunc func(*Stack) (size uint64, overflow bool)
 )
 
+// 每个OPCODE都对应了一个operation结构，这个结构里面规定了这个opcode的具体的信息
 type operation struct {
 	// execute is the operation function
-	execute     executionFunc
+	execute executionFunc
+	// 该指令的固定gas消耗
 	constantGas uint64
 	dynamicGas  gasFunc
 	// minStack tells how many stack items are required
+	// 执行这个指令需要的最小的栈深度，比如这是一个相加操作，可能需要的最小的栈深度起码要有两个元素
 	minStack int
 	// maxStack specifies the max length the stack can have for this operation
 	// to not overflow the stack.
+	// 在执行完这个操作之后，栈空间最大的深度，说明这个是为了防止overflow
 	maxStack int
 
 	// memorySize returns the memory size required for the operation
