@@ -36,12 +36,18 @@ import (
 
 //go:generate go run github.com/fjl/gencodec -type account -field-override accountMarshaling -out gen_account_json.go
 
+// 在Geth启动的时候，会执行init方法，此时，就把当前这个Tracer注册上去，这样，用户在通过JSON RPC就可以调用这个tracer了
+// 类似于debug.traceTransaction("0x交易哈希", {tracer: "prestateTracer"})，这个字符串就是注册时候填入的那个字符串
+// Geth会调用newPrestateTracer方法来创建这个Tracer的实例
 func init() {
 	tracers.DefaultDirectory.Register("prestateTracer", newPrestateTracer, false)
 }
 
+// 一个map结构，key是地址类型，值是account类型的指针
+// 这个结构用来保存账户的状态信息
 type stateMap = map[common.Address]*account
 
+// 这里就是以太坊账户的结构
 type account struct {
 	Balance *big.Int                    `json:"balance,omitempty"`
 	Code    []byte                      `json:"code,omitempty"`
@@ -50,30 +56,46 @@ type account struct {
 	empty   bool
 }
 
+// 判断一个账户是否存在
 func (a *account) exists() bool {
 	return a.Nonce > 0 || len(a.Code) > 0 || len(a.Storage) > 0 || (a.Balance != nil && a.Balance.Sign() != 0)
 }
 
+// 序列化对象用的
 type accountMarshaling struct {
 	Balance *hexutil.Big
 	Code    hexutil.Bytes
 }
 
+// 这是这个文件的主角，这个Tracer主要用来监控交易前后账户所发生的变化
+// 并且可以只返回发生变化的账户，并且记录了是否中断，及其原因
+// 以及记录交易过程中被创建和删除的合约
+// 以上的这些内容，都会通过GetResult方法被JSON格式返回，供开发者分析
 type prestateTracer struct {
-	env       *tracing.VMContext
-	pre       stateMap
-	post      stateMap
-	to        common.Address
+	// 交易的执行上下文
+	env *tracing.VMContext
+	// 交易前的账户状态
+	pre stateMap
+	// 交易后的账户状态
+	post stateMap
+	// 合约地址
+	to common.Address
+	// 配置项
 	config    prestateTracerConfig
 	interrupt atomic.Bool // Atomic flag to signal execution interruption
 	reason    error       // Textual reason for the interruption
-	created   map[common.Address]bool
-	deleted   map[common.Address]bool
+	// 记录交易中被创建的合约
+	created map[common.Address]bool
+	// 记录交易中被删除的合约
+	deleted map[common.Address]bool
 }
 
 type prestateTracerConfig struct {
-	DiffMode       bool `json:"diffMode"`       // If true, this tracer will return state modifications
-	DisableCode    bool `json:"disableCode"`    // If true, this tracer will not return the contract code
+	// 如果为true，只返回变化的账户
+	DiffMode bool `json:"diffMode"` // If true, this tracer will return state modifications
+	// 不关心code的变化
+	DisableCode bool `json:"disableCode"` // If true, this tracer will not return the contract code
+	// 不关心storage的变化
 	DisableStorage bool `json:"disableStorage"` // If true, this tracer will not return the contract storage
 }
 
